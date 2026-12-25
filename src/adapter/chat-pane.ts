@@ -95,6 +95,19 @@ addMessageListener(${JSON.stringify(MSG_FILL)}, async (msg) => {
   sendAsyncMessage(${JSON.stringify(MSG_FILL_RESULT)}, { id, result });
 });`;
 
+// claude.ai has a drag handle of its own a few px inside the page (its sidebar
+// edge), so the splitter has to be easy to hit and to tell apart from it.
+// Zotero makes splitters here 5px wide and transparent.
+// claude.ai drops its handle when the pane is 700px wide or narrower, as does
+// claude-code-plans, a third-party web UI similar to claude.ai/code:
+// https://github.com/motlin/claude-code-plans/blob/8bf4db514569078b883d2256b1b95de87f3803ce/src/lib/use-phone-sheet.ts#L17-L21
+const SPLITTER_WIDTH_PX = 8;
+const SPLITTER_CSS = `
+.zotero-context-chat-splitter:hover,
+.zotero-context-chat-splitter[state="dragging"] {
+  background: var(--fill-quarternary, rgba(128, 128, 128, 0.2)) !important;
+}`;
+
 function tabContainer(reader: ReaderInstance): Element | null {
   const container = (reader as unknown as { _tabContainer?: Element })
     ._tabContainer;
@@ -130,6 +143,10 @@ export function mountPane(
     splitter.setAttribute("resizebefore", "closest");
     splitter.setAttribute("resizeafter", "closest");
     splitter.classList.add("zotero-context-chat-splitter");
+    (splitter as HTMLElement).style.minWidth = `${String(SPLITTER_WIDTH_PX)}px`;
+    const splitterStyle = doc.createElement("style");
+    splitterStyle.textContent = SPLITTER_CSS;
+    splitter.append(splitterStyle);
 
     const container = doc.createXULElement("vbox") as unknown as HTMLElement;
     container.classList.add("zotero-context-chat-pane");

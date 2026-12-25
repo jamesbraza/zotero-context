@@ -281,12 +281,17 @@ describe("adapter smoke (live reader)", function () {
         };
       };
       /** Send a trusted left-button mouse event at window coordinates. */
-      const mouse = (type: string, x: number, y: number) => {
+      const mouse = (
+        type: string,
+        x: number,
+        y: number,
+        buttons = type === "mouseup" ? 0 : 1,
+      ) => {
         const clickCount = type === "mousemove" ? 0 : 1;
         if (win.synthesizeMouseEvent) {
           win.synthesizeMouseEvent(type, x, y, {
             button: 0,
-            buttons: type === "mouseup" ? 0 : 1,
+            buttons,
             clickCount,
           });
         } else {
@@ -300,10 +305,11 @@ describe("adapter smoke (live reader)", function () {
           });
         });
       await frame();
-      /** Drag the splitter horizontally by dx with trusted mouse events. */
-      const drag = async (dx: number) => {
+      /** Drag the splitter horizontally by dx with trusted mouse events,
+       * pressing `offset` px from its left edge (default: its center). */
+      const drag = async (dx: number, offset?: number) => {
         const box = pane.splitter.getBoundingClientRect();
-        const x = box.left + box.width / 2;
+        const x = box.left + (offset ?? box.width / 2);
         const y = box.top + box.height / 2;
         mouse("mousedown", x, y);
         await frame();
@@ -335,6 +341,48 @@ describe("adapter smoke (live reader)", function () {
         "dragging right narrows the pane",
       );
       assert.approximately(gap(), 0, 1, "no gap between PDF and splitter");
+
+      const narrowed = width(pane.container);
+      await drag(-100, 7);
+      assert.approximately(
+        width(pane.container),
+        narrowed + 100,
+        5,
+        "a press 7px into the splitter still drags it",
+      );
+
+      // claude.ai's sidebar edge is a few px inside the page: the splitter must
+      // not cover it, even after a drag past the pane's minimum width
+      const edgeTarget = () => {
+        const box = (pane.browser as Element).getBoundingClientRect();
+        return host.ownerDocument.elementFromPoint(
+          box.left + 1,
+          box.top + box.height / 2,
+        );
+      };
+      assert.isTrue(edgeTarget() === pane.browser, "page edge is reachable");
+      await drag(600);
+      assert.approximately(width(pane.container), 280, 1, "minimum width");
+      assert.approximately(gap(), 0, 1, "no gap at the minimum width");
+      assert.isTrue(
+        edgeTarget() === pane.browser,
+        "page edge is reachable at the minimum width",
+      );
+
+      const background = () =>
+        win.getComputedStyle(pane.splitter)?.backgroundColor;
+      const hover = async (x: number) => {
+        const box = pane.splitter.getBoundingClientRect();
+        mouse("mousemove", box.left + x, box.top + box.height / 2, 0);
+        await frame();
+        await frame();
+      };
+      await hover(-50);
+      const idle = background();
+      await hover(5);
+      assert.notEqual(background(), idle, "hovering highlights the splitter");
+      await hover(-50);
+      assert.equal(background(), idle, "the highlight ends with the hover");
       const popupset = host.querySelector(":scope > popupset");
       if (popupset) assert.equal(width(popupset), 0, "popupset stays empty");
       assert.equal(

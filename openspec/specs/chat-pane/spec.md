@@ -75,3 +75,8 @@ The pane's splitter SHALL trade width only between the PDF and the pane, leaving
 
 - **WHEN** the user closes the pane after resizing it
 - **THEN** the PDF fills the whole tab
+
+#### Scenario: Telling the splitter from claude.ai's sidebar edge
+
+- **WHEN** the user hovers over or drags the splitter
+- **THEN** the splitter is highlighted, and it does not cover claude.ai's own sidebar edge beside it
