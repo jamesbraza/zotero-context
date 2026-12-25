@@ -137,6 +137,9 @@ Tips:
 - **claude.ai in Zotero** needs a one-time sign-in inside the pane: use email sign-in.
   "Continue with Google" fails there with "There was an error logging you in",
   most likely because Google refuses sign-in from browsers embedded in other apps.
+- claude.ai hides the blue edge that opens its past chats sidebar
+  when the **claude.ai in Zotero** pane is 700px wide or narrower.
+  To get the blue edge back, widen the pane; or open past chats with claude.ai's sidebar button instead.
 - The Claude desktop app opens after Zotero asks "Open the claude link with Claude?".
 - Claude Code deletes local sessions after 30 days by default.
   To keep linked sessions resumable for longer, raise `cleanupPeriodDays`
