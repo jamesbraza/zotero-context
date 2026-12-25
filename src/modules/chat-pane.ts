@@ -8,13 +8,15 @@ import {
   chatTitle,
   fillChatBox,
   getPane,
+  getPanes,
   loadInPane,
   mountPane,
+  paneWindow,
   setPaneTitle,
-  unmountAllPanes,
   unmountPane,
   watchFirstChat,
 } from "../adapter/chat-pane";
+import { findOpenReader, revealReader } from "../adapter/reader";
 import { composeIntro, newChatUrls } from "../core/chat-start";
 import { getPref, setPref } from "../utils/prefs";
 import { todayISO } from "./chat-links/dialog";
@@ -38,11 +40,9 @@ async function pdfAttachmentOf(top: Zotero.Item): Promise<Zotero.Item | null> {
 async function readerFor(top: Zotero.Item): Promise<ReaderInstance | null> {
   const attachment = await pdfAttachmentOf(top);
   if (!attachment) return null;
-  const open = (
-    Zotero.Reader as unknown as { _readers: ReaderInstance[] }
-  )._readers.find((r) => r.itemID === attachment.id);
+  const open = findOpenReader(attachment.id);
   if (open) {
-    ztoolkit.getGlobal("Zotero_Tabs").select(open.tabID);
+    revealReader(open);
     return open;
   }
   const reader = await Zotero.Reader.open(attachment.id);
@@ -136,8 +136,14 @@ export async function openInPane(
   return loadInPane(pane, url);
 }
 
-export function closeAllPanes(): void {
-  for (const stop of watchers.values()) stop();
-  watchers.clear();
-  unmountAllPanes();
+/** Close every pane, or just those in one window. */
+export function closeAllPanes(win?: Window): void {
+  // Not closePane: it misses panes whose tab closed or moved to another window
+  // before the first chat was linked, which are gone but still being watched
+  for (const [pane, stop] of [...watchers]) {
+    if (win && paneWindow(pane) !== win) continue;
+    stop();
+    watchers.delete(pane);
+  }
+  for (const pane of getPanes(win)) unmountPane(pane.reader);
 }

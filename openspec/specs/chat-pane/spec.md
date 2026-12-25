@@ -80,3 +80,8 @@ The pane's splitter SHALL trade width only between the PDF and the pane, leaving
 
 - **WHEN** the user hovers over or drags the splitter
 - **THEN** the splitter is highlighted, and it does not cover claude.ai's own sidebar edge beside it
+
+#### Scenario: Closing another window
+
+- **WHEN** the user closes a Zotero window while another window shows a pane
+- **THEN** the other window's pane stays open, on the same page

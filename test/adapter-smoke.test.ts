@@ -15,6 +15,7 @@ import {
   segmentDiagnostics,
   waitForViewInitialized,
 } from "../src/adapter/reader";
+import { closeAllPanes, startPaneChat } from "../src/modules/chat-pane";
 import { getSegmentsCached, warmSegments } from "../src/modules/segment-cache";
 
 type ReaderInstance = _ZoteroTypes.ReaderInstance;
@@ -246,6 +247,41 @@ describe("adapter smoke (live reader)", function () {
     assert.isNull(getPane(reader));
     assert.equal(host.children.length, before, "no pane DOM left behind");
   });
+
+  for (const scope of ["its window", "every window"]) {
+    it(`closing panes in ${scope} stops watching one whose tab is already gone`, async function () {
+      const pane = mountPane(reader, {
+        width: 400,
+        onClose: () => undefined,
+        onResize: () => undefined,
+      });
+      assert.isNotNull(pane);
+      const win = pane.container.ownerDocument!.defaultView!;
+      // Records listeners in place of a browser, so nothing loads claude.ai;
+      // filling the chat box then fails at once, which startPaneChat rejects on
+      // here because the toolkit's globals only exist in the plugin
+      const watching = new Set<unknown>();
+      pane.browser = {
+        loadURI: () => undefined,
+        addProgressListener: (l: unknown) => watching.add(l),
+        removeProgressListener: (l: unknown) => watching.delete(l),
+        get currentURI() {
+          throw new Error("no page");
+        },
+      };
+      const started = startPaneChat(attachment).catch(() => undefined);
+      await until(() => watching.size, 5_000, 10);
+      assert.equal(watching.size, 1, "watching for the first chat");
+
+      // A closed or moved tab takes the pane's DOM with it, without telling us
+      pane.splitter.remove();
+      pane.container.remove();
+      assert.isNull(getPane(reader));
+      closeAllPanes(scope === "its window" ? win : undefined);
+      assert.equal(watching.size, 0, "stopped watching");
+      await started;
+    });
+  }
 
   it("claude.ai pane splitter trades width with the PDF, leaving no gap", async function () {
     this.timeout(30_000);

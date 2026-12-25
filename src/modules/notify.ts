@@ -1,4 +1,5 @@
 import { logError } from "../utils/log";
+import { focusedMainWindow } from "../utils/windows";
 
 const CLOSE_MS = 3000;
 /** Hard limit: hovering pauses Zotero's close timer, and under some window
@@ -8,13 +9,15 @@ const MAX_OPEN_MS = 8000;
 
 /** Small toast in the corner; the plugin's only feedback surface. */
 export function notify(text: string, success = true) {
+  const win = focusedMainWindow() ?? Zotero.getMainWindow();
   const toast = new ztoolkit.ProgressWindow(addon.data.config.addonName, {
+    window: win,
     closeOnClick: true,
     closeTime: CLOSE_MS,
   })
     .createLine({ text, type: success ? "success" : "fail" })
     .show();
-  Zotero.getMainWindow().setTimeout(() => {
+  win.setTimeout(() => {
     try {
       toast.win.close();
     } catch {

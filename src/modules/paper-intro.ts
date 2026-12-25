@@ -9,7 +9,9 @@
  *   2nd press within 60s for the same paper — intro text only; paste it as
  *               the opening message.
  */
+import { focusedReader } from "../adapter/reader";
 import { composeIntro } from "../core/chat-start";
+import { focusedMainWindow } from "../utils/windows";
 import { copyFileWithText, copyText } from "./clipboard";
 import { fieldText, paperInfoFromItem } from "./grab-session";
 import { notify } from "./notify";
@@ -18,16 +20,22 @@ const PHASE_WINDOW_MS = 60_000;
 
 let lastFileCopy: { paperId: string; ts: number } | null = null;
 
-/** The top-level item in focus: current reader tab's paper, else selection. */
+/**
+ * The top-level item in focus in the user's window: the current reader tab's
+ * paper, else the library selection.
+ */
 export function getFocusedTopItem(): Zotero.Item | null {
-  const tabs = ztoolkit.getGlobal("Zotero_Tabs");
-  const reader = Zotero.Reader.getByTabID(tabs.selectedID);
+  const win = focusedMainWindow();
+  if (!win) return null;
+  const reader = focusedReader();
   if (reader?.itemID) {
     const attachment = Zotero.Items.get(reader.itemID);
     if (attachment) return attachment.parentItem ?? attachment;
     return null;
   }
-  const selected = Zotero.getActiveZoteroPane()?.getSelectedItems()[0];
+  // In a note tab, the "selection" is the note itself, which isn't a paper
+  if (win.Zotero_Tabs.selectedType === "note") return null;
+  const selected = win.ZoteroPane.getSelectedItems()[0];
   if (!selected) return null;
   return selected.isAttachment() ? (selected.parentItem ?? selected) : selected;
 }

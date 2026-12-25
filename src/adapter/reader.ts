@@ -11,6 +11,7 @@
  */
 import { sdtSentenceRanges, type SDTStructure } from "../core/sdt-sentences";
 import { logError } from "../utils/log";
+import { focusedMainWindow } from "../utils/windows";
 
 declare const Components: any;
 
@@ -381,6 +382,43 @@ export function getOpenReaders(): ReaderInstance[] {
     logError("getOpenReaders", e);
     return [];
   }
+}
+
+/** The reader in the selected tab of the window the user is in. */
+export function focusedReader(): ReaderInstance | null {
+  const tabID = focusedMainWindow()?.Zotero_Tabs.selectedID;
+  return (tabID && Zotero.Reader.getByTabID(tabID)) || null;
+}
+
+/** The window a reader is in (changes if its tab is moved, Zotero 11). */
+export function readerWindow(
+  reader: ReaderInstance,
+): _ZoteroTypes.MainWindow | null {
+  return (reader as any)._window ?? null;
+}
+
+/**
+ * An open reader for an attachment. Zotero 11 can have the same paper open in
+ * several windows, so prefer the one the user is looking at, then their window.
+ */
+export function findOpenReader(itemID: number): ReaderInstance | null {
+  const open = getOpenReaders().filter((r) => r.itemID === itemID);
+  const focused = focusedReader();
+  const win = focusedMainWindow();
+  return (
+    open.find((r) => r === focused) ??
+    open.find((r) => readerWindow(r) === win) ??
+    open[0] ??
+    null
+  );
+}
+
+/** Bring a reader to the front: its tab, and the window that tab is in. */
+export function revealReader(reader: ReaderInstance): void {
+  const win = readerWindow(reader);
+  // Zotero 10's separate reader windows have no tab
+  if (reader.tabID) win?.Zotero_Tabs.select(reader.tabID);
+  win?.focus();
 }
 
 /**
