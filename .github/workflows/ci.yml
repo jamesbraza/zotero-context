@@ -46,17 +46,27 @@ jobs:
           path: .scaffold/build
 
   test:
-    # The beta lane is an early warning for reader-internals churn (SDT,
-    # renderer) before it ships; it reports but never blocks
-    name: test (${{ matrix.channel }}${{ matrix.channel == 'beta' && ', non-blocking' || '' }})
+    # One lane per end of the supported range. The beta lane is an early warning
+    # for reader-internals churn (SDT, renderer) before it ships; it reports but
+    # never blocks
+    name: test (${{ matrix.lane }}${{ matrix.lane == 'beta' && ', non-blocking' || '' }})
     runs-on: ubuntu-latest
     needs:
       - build
     strategy:
       fail-fast: false
       matrix:
-        channel: [release, beta]
-    continue-on-error: ${{ matrix.channel == 'beta' }}
+        include:
+          # Matches strict_min_version in addon/manifest.json
+          - lane: oldest
+            channel: release
+            version: "10.0"
+          # No version: the latest in the channel
+          - lane: release
+            channel: release
+          - lane: beta
+            channel: beta
+    continue-on-error: ${{ matrix.lane == 'beta' }}
     steps:
       - name: Setup JS
         uses: zotero-plugin-dev/workflows/setup-js@v1.1.0
@@ -73,4 +83,5 @@ jobs:
       - uses: zotero-plugin-dev/setup-zotero@v1.0.3
         with:
           channel: ${{ matrix.channel }}
+          zotero-version: ${{ matrix.version }}
       - run: npm run test
