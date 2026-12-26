@@ -10,7 +10,12 @@ import {
   registerMcpServer,
   unregisterMcpServer,
 } from "./modules/mcp-server";
-import { closeAllPanes } from "./modules/chat-pane";
+import { keepPaneTabsLoaded, releasePaneTabs } from "./adapter/chat-pane";
+import {
+  closeAllPanes,
+  registerPaneMoves,
+  unregisterPaneMoves,
+} from "./modules/chat-pane";
 import { registerChatStart } from "./modules/chat-start";
 import { registerPrefsPane } from "./modules/preferences";
 
@@ -28,6 +33,7 @@ async function onStartup() {
   registerPrefsPane();
   registerGrabMode();
   registerChatStart();
+  registerPaneMoves();
   registerBundleDelivery();
   registerMcpServer();
   registerChatLinkMenus();
@@ -51,6 +57,7 @@ function onMainWindowLoad(win: _ZoteroTypes.MainWindow): void {
   mozXULElement.insertFTLIfNeeded(
     `${addon.data.config.addonRef}-mainWindow.ftl`,
   );
+  keepPaneTabsLoaded(win);
 }
 
 function onMainWindowUnload(win: Window): void {
@@ -58,6 +65,7 @@ function onMainWindowUnload(win: Window): void {
   // the plugin's one toolkit, which drops a closed window's listeners itself
   deactivateAllGrabModes(win);
   closeAllPanes(win);
+  releasePaneTabs(win);
 }
 
 function onShutdown(): void {
@@ -65,7 +73,9 @@ function onShutdown(): void {
   // without this they would survive plugin disable and swallow every click
   deactivateAllGrabModes();
   // The claude.ai pane lives in reader tabs and would outlive the plugin too
+  unregisterPaneMoves();
   closeAllPanes();
+  releasePaneTabs();
   // The MCP socket would likewise outlive a disabled plugin
   unregisterMcpServer();
   unregisterChatLinkMenus();

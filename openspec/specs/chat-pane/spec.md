@@ -29,6 +29,11 @@ The pane SHALL stay closed when a paper is opened. It SHALL open only when the u
 - **WHEN** the user chooses "Open chat link" on a claude.ai chat note with Preferred chat set to claude.ai in Zotero
 - **THEN** the pane opens showing that chat
 
+#### Scenario: Reopening the chat already shown
+
+- **WHEN** the user chooses "Open chat link" for the chat that the paper's pane already shows
+- **THEN** the pane comes to the front without reloading, keeping text typed but not sent
+
 ### Requirement: Plugin fills the chat box
 
 Starting a chat in the pane SHALL open a new chat (or the configured project) and place the paper's PDF and intro text into claude.ai's chat box without the user pasting. If filling fails, the plugin SHALL fall back to the clipboard paper intro.
@@ -85,3 +90,31 @@ The pane's splitter SHALL trade width only between the PDF and the pane, leaving
 
 - **WHEN** the user closes a Zotero window while another window shows a pane
 - **THEN** the other window's pane stays open, on the same page
+
+### Requirement: Pane follows its tab to another window
+
+When a reader tab moves to another Zotero window, its pane SHALL move with it without reloading the page, keeping text typed but not sent, the pane's width, and a chat start in progress. If the page can't be moved, the pane SHALL reopen in the new window at the same URL.
+
+#### Scenario: Moving a tab with an unsent message
+
+- **WHEN** the user types a message in the pane without sending it, then moves the paper's tab to another window
+- **THEN** the pane is beside the PDF in that window, with the message still in the chat box
+
+#### Scenario: Moving a tab while the chat box is being filled
+
+- **WHEN** the user starts a chat and moves the tab before the chat box is filled
+- **THEN** the chat box is filled once, in the new window
+
+#### Scenario: Page can't be moved
+
+- **WHEN** Firefox refuses to move the page to the new window
+- **THEN** the pane opens there at the same URL, and text typed but not sent is lost
+
+### Requirement: Papers with an open pane stay loaded
+
+Zotero unloads reader tabs left in the background. It SHALL NOT unload a tab whose pane is open. Closing the pane SHALL let Zotero unload the tab again.
+
+#### Scenario: Coming back to a paper after reading others
+
+- **WHEN** the user leaves an unsent message in a paper's pane, reads many other papers, and returns
+- **THEN** the pane is as they left it, with the message still in the chat box

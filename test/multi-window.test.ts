@@ -1,10 +1,11 @@
 import { assert } from "chai";
 import {
+  type ChatPane,
   getPane,
   loadInPane,
-  mountPane,
   unmountPane,
 } from "../src/adapter/chat-pane";
+import { startHttpServer } from "../src/adapter/http-server";
 import {
   findOpenReader,
   focusedReader,
@@ -13,43 +14,28 @@ import {
   revealReader,
   waitForViewInitialized,
 } from "../src/adapter/reader";
-import { closeAllPanes } from "../src/modules/chat-pane";
+import {
+  closeAllPanes,
+  registerPaneMoves,
+  unregisterPaneMoves,
+} from "../src/modules/chat-pane";
 import { getFocusedTopItem } from "../src/modules/paper-intro";
 import { focusedMainWindow } from "../src/utils/windows";
+import {
+  browserOf,
+  chatPage,
+  chatPageUrl,
+  fill,
+  importTinyPdf,
+  loadFixture,
+  mount,
+  pageTitle,
+  paneWithDraft,
+  until,
+} from "./pane-fixtures";
 
 type ReaderInstance = _ZoteroTypes.ReaderInstance;
 type MainWindow = _ZoteroTypes.MainWindow;
-
-/** A one-page PDF with a line of text, so the suite needs no network. */
-function tinyPdf(text: string): string {
-  const stream = `BT /F1 24 Tf 72 700 Td (${text}) Tj ET`;
-  const objects = [
-    "<< /Type /Catalog /Pages 2 0 R >>",
-    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R " +
-      "/Resources << /Font << /F1 5 0 R >> >> >>",
-    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
-    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-  ];
-  let pdf = "%PDF-1.4\n";
-  const offsets = objects.map((body, i) => {
-    const offset = pdf.length;
-    pdf += `${i + 1} 0 obj\n${body}\nendobj\n`;
-    return offset;
-  });
-  const xref = pdf.length;
-  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
-  for (const o of offsets) pdf += `${String(o).padStart(10, "0")} 00000 n \n`;
-  return `${pdf}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
-}
-
-async function until(fn: () => boolean, timeoutMs = 5_000): Promise<boolean> {
-  const deadline = Date.now() + timeoutMs;
-  while (!fn() && Date.now() < deadline) {
-    await new Promise((r) => setTimeout(r, 50));
-  }
-  return fn();
-}
 
 const windowOf = (reader: ReaderInstance) => readerWindow(reader)!;
 
@@ -72,6 +58,36 @@ async function chord(win: MainWindow, key: string): Promise<void> {
     );
   }
 }
+
+interface MovableTabs {
+  _getTab: (id: string) => { tab: object; tabIndex: number };
+  _getHook: (
+    type: string,
+    hook: string,
+  ) => (tab: object, tabIndex: number) => Promise<void>;
+  moveToWindow: (id: string, target: Window) => Promise<string | null>;
+}
+const tabsOf = (reader: ReaderInstance) =>
+  windowOf(reader).Zotero_Tabs as unknown as MovableTabs;
+
+/** What dropping a tab on another window does. */
+const moveTo = (reader: ReaderInstance, target: Window) =>
+  tabsOf(reader).moveToWindow(reader.tabID, target);
+
+/** What the tab menu's "Move to New Window" does. */
+async function moveToNewWindow(reader: ReaderInstance): Promise<void> {
+  const from = windowOf(reader);
+  const tabs = tabsOf(reader);
+  const { tab, tabIndex } = tabs._getTab(reader.tabID);
+  await tabs._getHook("reader", "moveToNewWindow")(tab, tabIndex);
+  assert.isTrue(await until(() => windowOf(reader) !== from), "tab moved");
+}
+
+/** What a reader's tab holds, in order. */
+const tabChildren = (reader: ReaderInstance) =>
+  [
+    ...(reader as unknown as { _tabContainer: Element })._tabContainer.children,
+  ].map((el) => el.localName);
 
 async function focus(win: MainWindow): Promise<void> {
   win.focus();
@@ -96,17 +112,12 @@ describe("multiple windows (Zotero 11)", function () {
   before(async function () {
     if (Zotero.platformMajorVersion < 153) this.skip();
     for (const name of ["main", "solo"]) {
-      const path = PathUtils.join(PathUtils.tempDir, `zc-${name}.pdf`);
-      await IOUtils.writeUTF8(path, tinyPdf(`The ${name} paper.`));
-      attachments.push(
-        await Zotero.Attachments.importFromFile({
-          file: path,
-          contentType: "application/pdf",
-        }),
-      );
-      await IOUtils.remove(path);
+      attachments.push(await importTinyPdf(name));
     }
     main = (await Zotero.Reader.open(attachments[0].id))!;
+    // Panes mounted here belong to the tests' copy of the modules, which the
+    // running plugin doesn't know about
+    registerPaneMoves();
   });
 
   beforeEach(async function () {
@@ -132,6 +143,7 @@ describe("multiple windows (Zotero 11)", function () {
   });
 
   after(async function () {
+    unregisterPaneMoves();
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- before() may have skipped
     main?.close();
     for (const a of attachments) await a.eraseTx();
@@ -162,16 +174,7 @@ describe("multiple windows (Zotero 11)", function () {
   });
 
   it("closing a window's panes leaves other windows' panes open", function () {
-    const opts = {
-      width: 400,
-      onClose: () => undefined,
-      onResize: () => undefined,
-    };
-    for (const reader of [main, solo]) {
-      const pane = mountPane(reader, opts);
-      assert.isNotNull(pane);
-      loadInPane(pane, "about:blank");
-    }
+    for (const reader of [main, solo]) loadInPane(mount(reader), "about:blank");
     closeAllPanes(windowOf(solo));
     assert.isNull(getPane(solo));
     assert.isNotNull(getPane(main));
@@ -234,16 +237,168 @@ describe("multiple windows (Zotero 11)", function () {
     await focus(from);
     await chord(from, "g");
     assert.isTrue(await until(() => grabbing(solo)), "grab mode on");
-    await (
-      from.Zotero_Tabs as unknown as {
-        moveToWindow: (id: string, target: Window) => Promise<string | null>;
-      }
-    ).moveToWindow(solo.tabID, windowOf(main));
+    await moveTo(solo, windowOf(main));
     assert.isTrue(windowOf(solo) === windowOf(main), "tab moved");
     await until(() => Zotero.getMainWindows().length === 1, 2_000);
     assert.isTrue(grabbing(solo), "still on");
     await focus(windowOf(main));
     await chord(windowOf(main), "g");
     assert.isTrue(await until(() => !grabbing(solo)), "hotkey turns it off");
+  });
+
+  it("a pane moves with its tab, keeping its page, unsent text, and width", async function () {
+    const pane = await paneWithDraft(solo);
+    const draft = pageTitle(pane);
+    let locations = 0;
+    const listener = {
+      QueryInterface: ChromeUtils.generateQI([
+        "nsIWebProgressListener",
+        "nsISupportsWeakReference",
+      ] as never),
+      onLocationChange: () => {
+        locations++;
+      },
+    };
+    browserOf(pane).addProgressListener(
+      listener,
+      Components.interfaces.nsIWebProgress.NOTIFY_LOCATION!,
+    );
+
+    const check = async (where: string) => {
+      // Past the old tab's removal, and the old window's if it has no tabs left
+      await new Promise((r) => setTimeout(r, 500));
+      assert.isTrue(getPane(solo) === pane, `${where}: pane still open`);
+      assert.isTrue(
+        pane.container.ownerDocument?.defaultView === windowOf(solo),
+        `${where}: pane is in the tab's window`,
+      );
+      assert.equal(pageTitle(pane), draft, `${where}: same page and text`);
+      assert.approximately(
+        pane.container.getBoundingClientRect().width,
+        400,
+        5,
+        `${where}: width`,
+      );
+      assert.deepEqual(
+        tabChildren(solo),
+        ["browser", "splitter", "vbox", "popupset"],
+        `${where}: beside the PDF`,
+      );
+    };
+    const from = windowOf(solo);
+    await moveTo(solo, windowOf(main));
+    closeAllPanes(from);
+    await check("another window");
+    await moveToNewWindow(solo);
+    await check("new window");
+
+    // One more edit, not two: the page still has just one fill script
+    assert.equal(await fill(pane, "Again"), "ok");
+    await new Promise((r) => setTimeout(r, 500));
+    const [id, edits] = draft.split("|");
+    assert.match(
+      pageTitle(pane),
+      new RegExp(`^${id}\\|${Number(edits) + 1}\\|.*Again`),
+    );
+
+    assert.equal(locations, 0);
+    loadFixture(pane, chatPageUrl(1));
+    assert.isTrue(await until(() => locations > 0), "still being watched");
+  });
+
+  it("a chat box being filled is still filled if its tab moves", async function () {
+    const pane = mount(solo);
+    loadFixture(pane, chatPageUrl(2_000));
+    const filling = fill(pane, "Hello");
+    // Moved once the page has the request but not the editor to fill
+    await until(() => pageTitle(pane) === "loading");
+    await new Promise((r) => setTimeout(r, 700));
+    assert.equal(pageTitle(pane), "loading");
+    await moveTo(solo, windowOf(main));
+    assert.equal(await filling, "ok");
+    assert.isTrue(await until(() => /\|1\|Hello$/.test(pageTitle(pane))));
+  });
+
+  it("a fill isn't called off by moving a tab Zotero has to reopen", async function () {
+    await focus(windowOf(main));
+    const copy = (await Zotero.Reader.open(solo.itemID!))!;
+    // As if its PDF was still loading
+    (copy as unknown as { canMoveToWindow: () => boolean }).canMoveToWindow =
+      () => false;
+    const filling = fill(mount(copy), "Hello");
+    const tabs = tabsOf(copy);
+    const { tab, tabIndex } = tabs._getTab(copy.tabID);
+    await tabs._getHook("reader", "moveToNewWindow")(tab, tabIndex);
+    assert.equal(await filling, "moved");
+  });
+
+  describe("when Firefox won't move the page", function () {
+    const PORT = 23997;
+    const url = "http://localhost:23997/chat";
+    let server: ReturnType<typeof startHttpServer>;
+    let requests: number;
+
+    beforeEach(function () {
+      requests = 0;
+      server = startHttpServer(PORT, "/chat", () => {
+        requests++;
+        return Promise.resolve({
+          status: 200,
+          contentType: "text/html",
+          body: chatPage(),
+        });
+      });
+    });
+
+    afterEach(function () {
+      return server.close();
+    });
+
+    const refuseToMove = (pane: ChatPane) => {
+      browserOf(pane).swapFrameLoaders = () => {
+        throw new Error("refused by the test");
+      };
+    };
+
+    it("the pane reopens in the new window at the same page", async function () {
+      const pane = mount(solo);
+      loadInPane(pane, url);
+      assert.isTrue(await until(() => pageTitle(pane).includes("|")));
+      const before = pageTitle(pane);
+      refuseToMove(pane);
+      await moveTo(solo, windowOf(main));
+      assert.isTrue(
+        await until(
+          () => pageTitle(pane).includes("|") && pageTitle(pane) !== before,
+        ),
+        "loaded again",
+      );
+      assert.isTrue(getPane(solo) === pane);
+      assert.equal(browserOf(pane).currentURI.spec, url);
+      assert.equal(requests, 2);
+    });
+
+    it("the pane still opens a page that hadn't loaded yet", async function () {
+      const pane = mount(solo);
+      loadInPane(pane, url);
+      refuseToMove(pane);
+      await moveTo(solo, windowOf(main));
+      assert.isTrue(await until(() => pageTitle(pane).includes("|")));
+      assert.equal(browserOf(pane).currentURI.spec, url);
+    });
+
+    it("a pane that can't be rebuilt closes, leaving the tab usable", async function () {
+      const pane = await paneWithDraft(solo);
+      Object.defineProperty(pane.opts, "onClose", {
+        get: () => {
+          throw new Error("broken by the test");
+        },
+      });
+      await moveTo(solo, windowOf(main));
+      assert.isNull(getPane(solo));
+      windowOf(main).Zotero_Tabs.select(main.tabID);
+      windowOf(main).Zotero_Tabs.select(solo.tabID);
+      assert.deepEqual(tabChildren(solo), ["browser", "popupset"]);
+    });
   });
 });

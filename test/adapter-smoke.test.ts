@@ -453,7 +453,7 @@ describe("adapter smoke (live reader)", function () {
       await until(() => watching.size, 5_000, 10);
       assert.equal(watching.size, 1, "watching for the first chat");
 
-      // A closed or moved tab takes the pane's DOM with it, without telling us
+      // A closed tab takes the pane's DOM with it, without telling us
       pane.splitter.remove();
       pane.container.remove();
       assert.isNull(getPane(reader));
