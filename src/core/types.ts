@@ -17,6 +17,8 @@ export interface GrabSource {
   pageIndex?: number;
   /** Resolved outline section (e.g. "4.3.2 Scaled Dot-Product Attention"). */
   section?: string | undefined;
+  /** Figure or table an image grab shows (e.g. "Figure 1"). */
+  figure?: string | undefined;
 }
 
 export interface Grab {

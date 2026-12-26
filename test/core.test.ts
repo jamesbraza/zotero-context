@@ -14,6 +14,13 @@ import {
   sdtSentenceRanges,
   type SDTStructure,
 } from "../src/core/sdt-sentences";
+import {
+  buildLayout,
+  captionLabel,
+  figureLabel,
+  sectionAt,
+  type Rect,
+} from "../src/core/sdt-layout";
 import type { Grab, GrabSource } from "../src/core/types";
 import {
   HIT_PADDING,
@@ -311,7 +318,218 @@ const LOCATOR_CASES: {
     input: { paperId: "x", pageLabel: "3" },
     expected: "p. 3",
   },
+  {
+    name: "figure + section + page",
+    input: {
+      paperId: "1/ABC",
+      pageLabel: "1",
+      section: "1. Introduction",
+      figure: "Figure 1",
+    },
+    expected: "Figure 1, §1. Introduction, p. 1",
+  },
   { name: "nothing to locate", input: { paperId: "x" }, expected: "" },
+];
+
+const CAPTION_CASES: { text: string; expected: string | undefined }[] = [
+  { text: "Figure 1. The hypothesis", expected: "Figure 1" },
+  { text: "Figure 11:Evaluation", expected: "Figure 11" },
+  { text: "Fig. 2.3 Results", expected: "Figure 2.3" },
+  { text: "FIG. 4. Spectra", expected: "Figure 4" },
+  { text: "Figure 3-1: Setup", expected: "Figure 3-1" },
+  { text: "Figure S2. Extra", expected: "Figure S2" },
+  { text: "TABLE IV RESULTS", expected: "Table IV" },
+  { text: "Table A.1: Settings", expected: "Table A.1" },
+  { text: "Algorithm 1 Adam", expected: "Algorithm 1" },
+  { text: "(a) Longest common subsequence", expected: undefined },
+  { text: "Figures are best viewed in color", expected: undefined },
+  { text: "Tablet 3 sales", expected: undefined },
+];
+
+/** A block with an area on page 0. */
+const placed = (
+  type: string,
+  rect: Rect,
+  text = "",
+): SDTStructure["content"][number] => ({
+  type,
+  content: [{ text }],
+  anchor: { pageRects: [[0, ...rect]] },
+});
+
+const FIGURE_CASES: {
+  name: string;
+  blocks: SDTStructure["content"];
+  grab: Rect;
+  expected: string | undefined;
+}[] = [
+  {
+    name: "caption below, not in the grab",
+    blocks: [
+      placed("image", [334, 399, 517, 551]),
+      placed("caption", [307, 337, 543, 389], "Figure 1. The hypothesis"),
+    ],
+    grab: [330, 395, 520, 555],
+    expected: "Figure 1",
+  },
+  {
+    name: "caption beside",
+    blocks: [
+      placed("image", [54, 581, 365, 730]),
+      placed("caption", [371, 586, 543, 725], "Figure 2. Convergence"),
+    ],
+    grab: [50, 580, 368, 732],
+    expected: "Figure 2",
+  },
+  {
+    name: "grab includes the captions of two figures",
+    blocks: [
+      placed("image", [50, 500, 280, 700]),
+      placed("caption", [50, 470, 280, 490], "Figure 3. Left"),
+      placed("image", [310, 500, 540, 700]),
+      placed("caption", [310, 470, 540, 490], "Figure 4. Right"),
+    ],
+    grab: [45, 465, 545, 705],
+    expected: "Figure 3, Figure 4",
+  },
+  {
+    name: "neighboring figures keep their own numbers",
+    blocks: [
+      placed("image", [50, 500, 280, 700]),
+      placed("caption", [50, 470, 280, 490], "Figure 3. Left"),
+      placed("image", [290, 500, 540, 700]),
+      placed("caption", [290, 470, 540, 490], "Figure 4. Right"),
+    ],
+    grab: [50, 500, 280, 700],
+    expected: "Figure 3",
+  },
+  {
+    name: "stacked figures: the nearer caption above is the other figure's",
+    blocks: [
+      placed("image", [50, 500, 280, 700]),
+      placed("caption", [50, 480, 280, 495], "Figure 5. Top"),
+      placed("image", [50, 300, 280, 475]),
+      placed("caption", [50, 270, 280, 285], "Figure 6. Bottom"),
+    ],
+    grab: [50, 300, 280, 475],
+    expected: "Figure 6",
+  },
+  {
+    name: "uncaptioned figure doesn't take its neighbor's number",
+    blocks: [
+      placed("image", [50, 500, 280, 700]),
+      placed("caption", [50, 480, 280, 495], "Figure 5. Top"),
+      placed("image", [50, 300, 280, 475]),
+    ],
+    grab: [50, 300, 280, 475],
+    expected: undefined,
+  },
+  {
+    name: "one panel of a figure",
+    blocks: [
+      placed("image", [50, 500, 160, 700]),
+      placed("image", [170, 495, 280, 700]),
+      placed("caption", [50, 470, 280, 490], "Figure 7. Panels"),
+    ],
+    grab: [50, 500, 160, 700],
+    expected: "Figure 7",
+  },
+  {
+    name: "table with its caption above",
+    blocks: [
+      placed("caption", [50, 710, 280, 725], "Table 1. Scores"),
+      placed("table", [50, 500, 280, 700]),
+    ],
+    grab: [50, 500, 280, 700],
+    expected: "Table 1",
+  },
+  {
+    name: "table between two table captions is ambiguous",
+    blocks: [
+      placed("caption", [50, 710, 280, 725], "Table 1. Scores"),
+      placed("table", [50, 500, 280, 700]),
+      placed("caption", [50, 475, 280, 490], "Table 2. Costs"),
+    ],
+    grab: [50, 500, 280, 700],
+    expected: undefined,
+  },
+  {
+    name: "formula near a figure",
+    blocks: [
+      placed("image", [50, 500, 280, 700]),
+      placed("caption", [50, 470, 280, 490], "Figure 1. Setup"),
+      placed("math", [50, 440, 280, 460], "E = mc"),
+    ],
+    grab: [50, 440, 280, 460],
+    expected: undefined,
+  },
+  {
+    name: "caption too far away",
+    blocks: [
+      placed("image", [50, 500, 280, 700]),
+      placed("caption", [50, 400, 280, 420], "Figure 8. Metrics"),
+    ],
+    grab: [50, 500, 280, 700],
+    expected: undefined,
+  },
+];
+
+// Page 1 of Huh et al. 2024: the figure tops the right column, higher on
+// the page than the "1. Introduction" heading in the left one
+const TWO_COLUMN_TITLE = "Position: The Platonic Representation Hypothesis";
+const TWO_COLUMNS: SDTStructure = {
+  content: [
+    placed("heading", [146, 688, 450, 701], TWO_COLUMN_TITLE),
+    placed("heading", [150, 604, 195, 615], "Abstract"),
+    placed("paragraph", [75, 396, 271, 596], "We argue"),
+    placed("heading", [55, 342, 132, 352], "1. Introduction"),
+    placed("paragraph", [55, 143, 291, 331], "AI systems"),
+    placed("heading", [316, 606, 486, 615], "The Hypothesis"),
+    placed("image", [334, 399, 517, 551]),
+    {
+      ...placed("paragraph", [296, 50, 301, 59], "1"),
+      flowClass: "excluded",
+    },
+  ],
+  catalog: {
+    outline: [
+      { title: TWO_COLUMN_TITLE, ref: [0] },
+      { title: "Abstract", ref: [1] },
+      {
+        title: "1. Introduction",
+        ref: [3],
+        children: [{ title: "The Hypothesis", ref: [5] }],
+      },
+      { title: "2. Convergence", ref: [40] },
+    ],
+  },
+};
+
+const SECTION_CASES: {
+  name: string;
+  grab: Rect;
+  expected: string | undefined;
+}[] = [
+  {
+    name: "follows columns, skipping a nested unnumbered heading",
+    grab: [330, 395, 520, 555],
+    expected: "1. Introduction",
+  },
+  {
+    name: "text before the first numbered heading",
+    grab: [75, 580, 271, 590],
+    expected: "Abstract",
+  },
+  {
+    name: "the paper's title is not a section",
+    grab: [146, 688, 450, 701],
+    expected: undefined,
+  },
+  {
+    name: "blank area takes the closest block, ignoring page numbers",
+    grab: [296, 50, 301, 59],
+    expected: "1. Introduction",
+  },
 ];
 
 /** Minimal SDT document over the given top-level blocks. */
@@ -1100,6 +1318,49 @@ describe("core", function () {
       assert.equal(sdtLanguage(withLang("FR")), "fr");
       assert.equal(sdtLanguage(withLang(42)), "en");
       assert.equal(sdtLanguage(sdt([])), "en");
+    });
+  });
+
+  describe("core/sdt-layout", function () {
+    for (const { text, expected } of CAPTION_CASES) {
+      it(`caption label: ${text}`, function () {
+        assert.equal(captionLabel(text), expected);
+      });
+    }
+
+    for (const { name, blocks, grab, expected } of FIGURE_CASES) {
+      it(`figure label: ${name}`, function () {
+        assert.equal(figureLabel(buildLayout(sdt(blocks)), 0, grab), expected);
+      });
+    }
+
+    for (const { name, grab, expected } of SECTION_CASES) {
+      it(`section: ${name}`, function () {
+        assert.equal(
+          sectionAt(buildLayout(TWO_COLUMNS), 0, grab, TWO_COLUMN_TITLE),
+          expected,
+        );
+      });
+    }
+
+    it("section: keeps nested headings when the paper has no numbering", function () {
+      const layout = buildLayout({
+        content: [
+          placed("heading", [50, 700, 200, 710], "Methods"),
+          placed("heading", [50, 680, 200, 690], "Data"),
+          placed("paragraph", [50, 500, 280, 670], "We collected"),
+        ],
+        catalog: {
+          outline: [
+            {
+              title: "Methods",
+              ref: [0],
+              children: [{ title: "Data", ref: [1] }],
+            },
+          ],
+        },
+      });
+      assert.equal(sectionAt(layout, 0, [50, 500, 280, 600], ""), "Data");
     });
   });
 

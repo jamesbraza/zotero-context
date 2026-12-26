@@ -32,9 +32,38 @@ The first grab from a given paper within a session SHALL use a full citation hea
 
 ### Requirement: Section resolution with page-only fallback
 
-The section component SHALL be resolved by mapping the grab's position into the PDF's outline. When the PDF has no outline or resolution fails, the header SHALL fall back to page-only, and the grab SHALL never be blocked or delayed by section resolution.
+The section component SHALL be the last section heading at or before the grab in the document's reading order. When Zotero's structured text names no sections, it SHALL be resolved from the PDF's outline instead. When resolution fails, the header SHALL fall back to page-only, and the grab SHALL never be held up by section resolution beyond a fraction of a second.
+
+#### Scenario: Figure at the top of a second column
+
+- **WHEN** a section starts low in the left column and the user grabs a figure higher up in the right column
+- **THEN** the locator names that section
+
+#### Scenario: Headings that are not sections
+
+- **WHEN** the last heading before a grab is the paper's own title, or an unnumbered heading nested in a paper that numbers its sections
+- **THEN** the locator does not name it as the section
 
 #### Scenario: PDF without an outline
 
-- **WHEN** the user grabs from a PDF that has no embedded outline
-- **THEN** the grab is delivered immediately with a page-only locator
+- **WHEN** the user grabs from a PDF that has no embedded outline and no detectable headings
+- **THEN** the grab is delivered with a page-only locator
+
+### Requirement: Figure and table numbers on image grabs
+
+An image grab that shows a numbered figure, table, or algorithm SHALL name it first in its locator (e.g. `Figure 1, §1. Introduction, p. 1`), whether or not the grabbed region includes the caption. When it is unclear which caption applies, the number SHALL be omitted.
+
+#### Scenario: Figure grabbed without its caption
+
+- **WHEN** the user captures Figure 1 but leaves its caption outside the region
+- **THEN** the caption strip names Figure 1
+
+#### Scenario: Region without a figure
+
+- **WHEN** the user captures a formula next to a figure
+- **THEN** the locator names no figure
+
+#### Scenario: Ambiguous caption
+
+- **WHEN** a captured table has different table captions directly above and below it
+- **THEN** the locator names no table

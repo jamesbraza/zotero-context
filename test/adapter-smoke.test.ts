@@ -11,6 +11,7 @@ import {
   clientToPdfPoint,
   cropPageRegion,
   dataUrlBytes,
+  getLayout,
   getOutlineEntries,
   getPageAt,
   getReaderDocument,
@@ -19,6 +20,8 @@ import {
   waitForViewInitialized,
 } from "../src/adapter/reader";
 import { closeAllPanes, startPaneChat } from "../src/modules/chat-pane";
+import { figureLabel } from "../src/core/sdt-layout";
+import { locateGrab } from "../src/modules/grab-session";
 import { getSegmentsCached, warmSegments } from "../src/modules/segment-cache";
 
 type ReaderInstance = _ZoteroTypes.ReaderInstance;
@@ -169,6 +172,22 @@ describe("adapter smoke (live reader)", function () {
     assert.isString(e.title);
     assert.isTrue(Number.isInteger(e.pageIndex));
     assert.ok(e.y === null || typeof e.y === "number");
+  });
+
+  it("grabs of a figure are located by number and section", async function () {
+    this.timeout(CONVERGE_MS + 5_000);
+    const layout = await until(() => getLayout(reader), CONVERGE_MS);
+    assert.ok(layout, `layout loads (${segmentDiagnostics(reader)})`);
+    // Page 3: Figure 1, the Transformer, above "3.1 Encoder and Decoder Stacks"
+    const figure = layout.pages.get(2)?.find((b) => b.type === "image");
+    assert.ok(figure, "the figure is an image block");
+    assert.equal(figureLabel(layout, 2, figure.rect), "Figure 1");
+    const located = await until(async () => {
+      const found = await locateGrab(reader, 2, figure.rect, "");
+      return found.section ? found : null;
+    }, CONVERGE_MS);
+    assert.equal(located?.figure, "Figure 1");
+    assert.match(located?.section ?? "", /Model Architecture/);
   });
 
   it("page canvas renders, hit-tests, and crops to a PNG", async function () {

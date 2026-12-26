@@ -267,14 +267,16 @@ describe("mcp", function () {
         ts: 2,
         kind: "image",
         imageDataUrl: TINY_PNG,
-        source: { paperId: "1/TEST", pageLabel: "4" },
+        source: { paperId: "1/TEST", pageLabel: "4", figure: "Figure 2" },
       });
       const payload = toolJson(await callTool("list_grabs", {}));
       assert.equal(payload.watermark, trail.watermark);
       assert.lengthOf(payload.grabs, 2);
       const [text, image] = payload.grabs;
       assert.equal(text.text, "A grabbed sentence.");
+      assert.notProperty(text, "figure");
       assert.notProperty(image, "text");
+      assert.equal(image.figure, "Figure 2");
       assert.notProperty(image, "imageDataUrl");
       assert.equal(image.width, 1);
       assert.equal(image.height, 1);

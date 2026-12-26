@@ -10,6 +10,7 @@
  * openspec/changes/add-context-ferry/design.md).
  */
 import { scaleImage } from "../core/image";
+import { buildLayout, type DocumentLayout } from "../core/sdt-layout";
 import { sdtSentenceRanges, type SDTStructure } from "../core/sdt-sentences";
 import { logError } from "../utils/log";
 import { focusedMainWindow } from "../utils/windows";
@@ -104,33 +105,64 @@ function addRects(
 }
 
 /**
- * Sentence segments from Zotero's Structured Document Text: the reader's
- * own SDT load (`_loadSDT()` → {structure, mapper}, the layer Read Aloud and
- * Reading Mode use), split into sentences by core/sdt-sentences, then mapped
+ * Zotero's Structured Document Text through the reader's own load
+ * (`_loadSDT()` → {structure, mapper}, the layer Read Aloud and Reading Mode
+ * use). Null when the view is not up yet (transient), or when the document
+ * has no usable SDT, which segmentsUnavailable then reports as final. Throws
+ * are left to callers.
+ *
+ * `_loadSDT` resolves a content-compartment object: waive Xrays to read it,
+ * and clone the structure into plain privileged data for the core.
+ */
+async function loadSDT(
+  reader: ReaderInstance,
+): Promise<{ structure: SDTStructure; mapper: any; win: any } | null> {
+  const ir = getInternalReader(reader);
+  const win = getView(reader)?._iframeWindow;
+  if (!win || segmentsUnavailable(reader)) return null;
+  const loaded: unknown = await ir._loadSDT();
+  const sdt = loaded ? Components.utils.waiveXrays(loaded) : null;
+  const mapper = sdt?.mapper;
+  if (typeof mapper?.sdtToSourcePosition !== "function") {
+    sdtUnavailable.add(reader);
+    return null;
+  }
+  const structure = JSON.parse(JSON.stringify(sdt.structure)) as SDTStructure;
+  return { structure, mapper, win };
+}
+
+/**
+ * The document's blocks and section headings, for locating grabs. Null when
+ * SDT is missing (see loadSDT) or the attempt throws (logged).
+ */
+export async function getLayout(
+  reader: ReaderInstance,
+): Promise<DocumentLayout | null> {
+  try {
+    const sdt = await loadSDT(reader);
+    return sdt && buildLayout(sdt.structure);
+  } catch (e) {
+    logError("getLayout", e);
+    return null;
+  }
+}
+
+/**
+ * Sentence segments from Zotero's Structured Document Text, split into sentences by core/sdt-sentences, then mapped
  * to page rects by the reader's position mapper. Returns null when the view
  * is not up yet or the attempt throws (logged) — both transient — or when
  * the document has no usable SDT, which segmentsUnavailable then reports as
  * final.
  *
- * `_loadSDT` resolves a content-compartment object: waive Xrays to read it,
- * clone the structure into plain privileged data for the core, and clone
- * each range into the reader window before handing it to the mapper.
+ * Each range is cloned into the reader window before the mapper gets it.
  */
 export async function getSegments(
   reader: ReaderInstance,
 ): Promise<ReaderSentence[] | null> {
-  const ir = getInternalReader(reader);
-  const win = getView(reader)?._iframeWindow;
-  if (typeof ir?._loadSDT !== "function" || !win) return null;
   try {
-    const loaded: unknown = await ir._loadSDT();
-    const sdt = loaded ? Components.utils.waiveXrays(loaded) : null;
-    const mapper = sdt?.mapper;
-    if (typeof mapper?.sdtToSourcePosition !== "function") {
-      sdtUnavailable.add(reader);
-      return null;
-    }
-    const structure = JSON.parse(JSON.stringify(sdt.structure)) as SDTStructure;
+    const sdt = await loadSDT(reader);
+    if (!sdt) return null;
+    const { structure, mapper, win } = sdt;
     const sentences: ReaderSentence[] = [];
     for (const s of sdtSentenceRanges(structure)) {
       const byPage = new Map<number, PdfRect[]>();
