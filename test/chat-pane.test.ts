@@ -7,10 +7,16 @@ import {
   unmountPane,
 } from "../src/adapter/chat-pane";
 import { startHttpServer } from "../src/adapter/http-server";
-import { readerWindow, waitForViewInitialized } from "../src/adapter/reader";
+import {
+  findOpenReader,
+  getReaderDocument,
+  readerWindow,
+  waitForViewInitialized,
+} from "../src/adapter/reader";
 import {
   openInPane,
   registerPaneMoves,
+  startPaneChat,
   unregisterPaneMoves,
 } from "../src/modules/chat-pane";
 import {
@@ -146,6 +152,146 @@ describe("claude.ai pane", function () {
     const filling = fill(mount(reader), "Hello");
     reader.close();
     assert.equal(await filling, "closed");
+  });
+
+  it("opens beside a paper whose tab isn't loaded yet", async function () {
+    const { tabID } = reader;
+    showLibrary();
+    tabs.unload(tabID);
+    assert.equal(tabs._getTab(tabID).tab?.type, "reader-unloaded");
+    // Never reaches a chat page: only the pane's opening is under test
+    assert.isTrue(await openInPane(attachment, "about:blank#chat"));
+    reader = findOpenReader(attachment.id)!;
+    assert.isNotNull(getPane(reader));
+  });
+
+  it("the plugin cleans up after a tab closed in grab mode", async function () {
+    const keys = win as unknown as typeof globalThis;
+    win.focus();
+    // Past the plugin's hotkey debounce
+    await new Promise((r) => setTimeout(r, 400));
+    for (const type of ["keydown", "keyup"]) {
+      win.document.documentElement!.dispatchEvent(
+        new keys.KeyboardEvent(type, {
+          key: "g",
+          ctrlKey: true,
+          altKey: true,
+          bubbles: true,
+        }),
+      );
+    }
+    const page = getReaderDocument(reader)!.documentElement as HTMLElement;
+    assert.isTrue(await until(() => page.style.cursor === "crosshair"));
+    reader.close();
+    // Until the closed tab's page is gone for good
+    await new Promise((r) => setTimeout(r, 500));
+    Components.utils.forceGC();
+
+    const { hooks } = (
+      Zotero as unknown as {
+        ZoteroContext: {
+          hooks: Record<
+            "onMainWindowLoad" | "onMainWindowUnload",
+            (w: Window) => void
+          >;
+        };
+      }
+    ).ZoteroContext;
+    try {
+      assert.doesNotThrow(() => {
+        hooks.onMainWindowUnload(win);
+      });
+    } finally {
+      hooks.onMainWindowLoad(win);
+    }
+  });
+
+  describe("started from one of a paper's PDFs", function () {
+    let paper: Zotero.Item;
+    let main: Zotero.Item;
+    const copied: string[] = [];
+    const plugin = globalThis as unknown as Record<string, unknown>;
+
+    before(async function () {
+      paper = new Zotero.Item("journalArticle");
+      paper.setField("title", "A paper with a supplement");
+      await paper.saveTx();
+      main = await importTinyPdf("main-pdf");
+      // Zotero's pick is the oldest
+      main.dateAdded = "2000-01-01 00:00:00";
+      for (const pdf of [main, attachment]) {
+        pdf.parentID = paper.id;
+        await pdf.saveTx();
+      }
+      // Telling the user what went wrong takes the running plugin's globals
+      const live = (
+        Zotero as unknown as { ZoteroContext: { data: { ztoolkit: object } } }
+      ).ZoteroContext;
+      plugin.addon = live;
+      // A headless Zotero's clipboard can't hold files, so record them instead
+      class Clipboard {
+        addFile(path: string) {
+          copied.push(path);
+          return this;
+        }
+        addText() {
+          return this;
+        }
+        copy() {
+          return this;
+        }
+      }
+      plugin.ztoolkit = Object.create(live.data.ztoolkit, {
+        Clipboard: { value: Clipboard },
+      });
+    });
+
+    after(async function () {
+      delete plugin.addon;
+      delete plugin.ztoolkit;
+      attachment.parentID = false;
+      await attachment.saveTx();
+      await paper.eraseTx();
+    });
+
+    /** Counts page loads in place of a browser, so nothing loads claude.ai.
+     * Filling the chat box then fails, as when signed out. */
+    const mountUnfillable = () => {
+      const loads: string[] = [];
+      mount(reader).browser = {
+        loadURI: (uri: { spec: string }) => loads.push(uri.spec),
+        addProgressListener: () => undefined,
+        removeProgressListener: () => undefined,
+        get currentURI() {
+          throw new Error("no page");
+        },
+      };
+      return loads;
+    };
+
+    it("falls back to that PDF on the clipboard", async function () {
+      const best = await paper.getBestAttachment();
+      assert.equal(best && best.id, main.id, "not the paper's main PDF");
+      const loads = mountUnfillable();
+      assert.isTrue(await startPaneChat(paper, reader));
+      assert.equal(loads.length, 1);
+      assert.deepEqual(copied, [await attachment.getFilePathAsync()]);
+    });
+
+    it("uses the PDF's tab if that was a window without tabs (Zotero 10)", async function () {
+      if (Zotero.platformMajorVersion >= 153) this.skip();
+      const separate = (await Zotero.Reader.open(attachment.id, undefined, {
+        openInWindow: true,
+      }))!;
+      try {
+        assert.notOk(separate.tabID);
+        const loads = mountUnfillable();
+        assert.isTrue(await startPaneChat(attachment, separate));
+        assert.equal(loads.length, 1);
+      } finally {
+        separate.close();
+      }
+    });
   });
 
   for (const stage of ["loading", "waiting for the editor"]) {
