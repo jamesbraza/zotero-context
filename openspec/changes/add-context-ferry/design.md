@@ -95,7 +95,7 @@ _Alternatives_: porting Zotero 10's `sdt-segments.ts` (AGPL, but it imports help
 
 ### D3: Two-click area grab, ephemeral image rendering
 
-First click anchors a corner; a preview rectangle tracks the cursor; second click completes; Esc cancels. The region renders to PNG **directly from the pdf.js page canvas** via the adapter — no annotation is created (cleanest ephemeral path). _Alternative considered_: silently create a Zotero area annotation, read its cached PNG, delete it — proven pipeline, but pollutes sync/undo surface and violates ephemerality if cleanup fails; keep as fallback if direct canvas rendering hits rendering-scale issues.
+First click anchors a corner; a preview rectangle tracks the cursor; second click completes; Esc cancels. The region renders to PNG **offscreen, through the reader's own `_pdfRenderer.renderRegionCrops`** via the adapter — no annotation is created (cleanest ephemeral path). The reader blends its color theme into the page canvas as it draws, so copying that canvas (the original approach, now the fallback) gave dark grabs under a dark theme; `renderRegionCrops` skips the theme, and is sharp at any zoom. _Alternative considered_: silently create a Zotero area annotation, read its cached PNG, delete it — proven pipeline, but pollutes sync/undo surface and violates ephemerality if cleanup fails; keep as fallback if direct canvas rendering hits rendering-scale issues.
 
 ### D4: Grab trail as the shared model
 

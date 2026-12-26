@@ -9,6 +9,7 @@
  * Access paths verified on Zotero 10.0.8 (spike S3, 2026-11-15 — see
  * openspec/changes/add-context-ferry/design.md).
  */
+import { scaleImage } from "../core/image";
 import { sdtSentenceRanges, type SDTStructure } from "../core/sdt-sentences";
 import { logError } from "../utils/log";
 import { focusedMainWindow } from "../utils/windows";
@@ -504,16 +505,74 @@ export function pdfRectToClientRect(
 }
 
 /**
- * Crop a region of a rendered page to a PNG data URL. The rect is given in
- * client (CSS pixel) coordinates; conversion to canvas pixel coordinates
- * accounts for the canvas's internal resolution. When maxBytes is given and
- * the PNG exceeds it, the crop is re-rendered once at a reduced scale.
+ * Render a page region (PDF units) to a PNG data URL in the PDF's own colors.
+ * The reader draws its color theme (e.g. dark) into the page canvas, so this
+ * renders the region again offscreen, without the theme. If that fails, it
+ * crops the page canvas, theme and all. A PNG over maxBytes is scaled down
+ * once.
+ */
+export async function capturePageRegion(
+  reader: ReaderInstance,
+  pageIndex: number,
+  rect: PdfRect,
+  maxBytes: number,
+): Promise<string | null> {
+  let png = await renderPageRegion(reader, pageIndex, rect);
+  if (!png) {
+    // Resolved only now: the page may have scrolled or re-rendered meanwhile
+    const pageEl = getPageEl(reader, pageIndex);
+    const client =
+      pageEl && pdfRectToClientRect(reader, pageEl, pageIndex, rect);
+    png = client && cropPageRegion(reader, pageEl, client);
+  }
+  const doc = getReaderDocument(reader);
+  if (!png || !doc) return null;
+  const bytes = dataUrlBytes(png);
+  if (bytes <= maxBytes) return png;
+  try {
+    // Area scales with the square of the linear scale; undershoot a bit
+    return await scaleImage(doc, png, Math.sqrt(maxBytes / bytes) * 0.95);
+  } catch (e) {
+    logError("capturePageRegion", e);
+    return null;
+  }
+}
+
+/** Render a page region through the reader's offscreen renderer, which skips
+ * the color theme; null when it is missing or fails. */
+async function renderPageRegion(
+  reader: ReaderInstance,
+  pageIndex: number,
+  rect: PdfRect,
+): Promise<string | null> {
+  try {
+    const view = getView(reader);
+    const renderer = view?._pdfRenderer;
+    if (typeof renderer?.renderRegionCrops !== "function") return null;
+    const crops = Components.utils.waiveXrays(
+      await renderer.renderRegionCrops(
+        pageIndex,
+        Components.utils.cloneInto([rect], view._iframeWindow),
+      ),
+    );
+    const png: unknown = crops?.[0];
+    return typeof png === "string" && png ? png : null;
+  } catch (e) {
+    logError(`renderPageRegion(p${pageIndex})`, e);
+    return null;
+  }
+}
+
+/**
+ * Crop a region of a rendered page to a PNG data URL, as displayed (reader
+ * theme included). The rect is given in client (CSS pixel) coordinates;
+ * conversion to canvas pixel coordinates accounts for the canvas's internal
+ * resolution.
  */
 export function cropPageRegion(
   reader: ReaderInstance,
   pageEl: Element,
   rect: { left: number; top: number; width: number; height: number },
-  maxBytes?: number,
 ): string | null {
   try {
     const canvas = pageEl.querySelector("canvas");
@@ -537,35 +596,22 @@ export function cropPageRegion(
     const sh = rect.height * scaleY;
     if (sw < 4 || sh < 4) return null;
 
-    const render = (outScale: number): string => {
-      const out = doc.createElement("canvas");
-      out.width = Math.max(1, Math.round(sw * outScale));
-      out.height = Math.max(1, Math.round(sh * outScale));
-      const ctx = out.getContext("2d") as unknown as CanvasRenderingContext2D;
-      ctx.drawImage(
-        canvas,
-        Math.round(sx),
-        Math.round(sy),
-        Math.round(sw),
-        Math.round(sh),
-        0,
-        0,
-        out.width,
-        out.height,
-      );
-      return out.toDataURL("image/png");
-    };
-
-    let png = render(1);
-    if (maxBytes) {
-      const bytes = dataUrlBytes(png);
-      if (bytes > maxBytes) {
-        // Area scales with the square of the linear scale; undershoot a bit
-        const scale = Math.sqrt(maxBytes / bytes) * 0.95;
-        png = render(scale);
-      }
-    }
-    return png;
+    const out = doc.createElement("canvas");
+    out.width = Math.round(sw);
+    out.height = Math.round(sh);
+    const ctx = out.getContext("2d") as unknown as CanvasRenderingContext2D;
+    ctx.drawImage(
+      canvas,
+      Math.round(sx),
+      Math.round(sy),
+      out.width,
+      out.height,
+      0,
+      0,
+      out.width,
+      out.height,
+    );
+    return out.toDataURL("image/png");
   } catch (e) {
     logError("cropPageRegion", e);
     return null;
