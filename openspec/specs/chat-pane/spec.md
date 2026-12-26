@@ -29,6 +29,16 @@ The pane SHALL stay closed when a paper is opened. It SHALL open only when the u
 - **WHEN** the user chooses "Open chat link" on a claude.ai chat note with Preferred chat set to claude.ai in Zotero
 - **THEN** the pane opens showing that chat
 
+#### Scenario: Paper whose tab isn't loaded yet
+
+- **WHEN** the user starts or reopens a chat for a paper whose tab Zotero hasn't loaded yet, such as after a restart
+- **THEN** the tab loads and the pane opens beside its PDF
+
+#### Scenario: Paper open in two windows
+
+- **WHEN** the user starts a chat from a paper that is also open in another window
+- **THEN** the pane opens beside the PDF it was started from, and that PDF is attached
+
 #### Scenario: Reopening the chat already shown
 
 - **WHEN** the user chooses "Open chat link" for the chat that the paper's pane already shows

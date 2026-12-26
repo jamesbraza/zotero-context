@@ -17,6 +17,7 @@ import {
 import {
   closeAllPanes,
   registerPaneMoves,
+  startPaneChat,
   unregisterPaneMoves,
 } from "../src/modules/chat-pane";
 import { getFocusedTopItem } from "../src/modules/paper-intro";
@@ -185,6 +186,59 @@ describe("multiple windows (Zotero 11)", function () {
     assert.equal(getFocusedTopItem()?.id, solo.itemID);
     await focus(windowOf(main));
     assert.equal(getFocusedTopItem()?.id, main.itemID);
+  });
+
+  it("dialogs open from the window they're asked for in", async function () {
+    const pref = "extensions.zotero.zoterocontext.preferredChat";
+    const preferred = Zotero.Prefs.get(pref, true);
+    Zotero.Prefs.set(pref, "ask", true);
+    try {
+      for (const reader of [solo, main]) {
+        await focus(windowOf(reader));
+        await chord(windowOf(reader), "i");
+        const dialog = () =>
+          Services.wm.getMostRecentWindow("") as unknown as Window | null;
+        assert.isTrue(
+          await until(() => dialog()?.document.title === "Start a chat"),
+          "asks where to start the chat",
+        );
+        const asked = dialog()!;
+        assert.isTrue(asked.opener === windowOf(reader));
+        asked.close();
+        await until(() => asked.closed);
+      }
+    } finally {
+      Zotero.Prefs.set(pref, preferred ?? "ask", true);
+    }
+  });
+
+  it("a chat's pane opens beside the copy it was started from", async function () {
+    await focus(windowOf(main));
+    const copy = (await Zotero.Reader.open(solo.itemID!))!;
+    try {
+      await waitForViewInitialized(copy);
+      assert.isTrue(findOpenReader(solo.itemID!) === copy);
+      const loaded: ReaderInstance[] = [];
+      for (const reader of [solo, copy]) {
+        // In place of a browser, so nothing loads claude.ai. Filling the chat
+        // box then fails, which startPaneChat rejects on here because the
+        // toolkit's globals only exist in the plugin
+        mount(reader).browser = {
+          loadURI: () => loaded.push(reader),
+          addProgressListener: () => undefined,
+          removeProgressListener: () => undefined,
+          get currentURI() {
+            throw new Error("no page");
+          },
+        };
+      }
+      await startPaneChat(attachments[1], solo).catch(() => undefined);
+      closeAllPanes();
+      assert.equal(loaded.length, 1);
+      assert.isTrue(loaded[0] === solo);
+    } finally {
+      copy.close();
+    }
   });
 
   it("starting a chat from a note's own window finds no paper", async function () {

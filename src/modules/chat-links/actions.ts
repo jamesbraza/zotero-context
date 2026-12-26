@@ -4,6 +4,7 @@
  */
 import { resumeCommand } from "../../core/chat-link";
 import { getPref } from "../../utils/prefs";
+import { focusedMainWindow } from "../../utils/windows";
 import { openInPane } from "../chat-pane";
 import { copyText } from "../clipboard";
 import { notify } from "../notify";
@@ -39,7 +40,7 @@ export async function alsoLinkTo(note: Zotero.Item): Promise<void> {
     filterLibraryIDs: [note.libraryID],
     onlyRegularItems: true,
   };
-  Zotero.getMainWindow().openDialog(
+  (focusedMainWindow() ?? Zotero.getMainWindow()).openDialog(
     "chrome://zotero/content/selectItemsDialog.xhtml",
     "",
     "chrome,dialog=no,centerscreen,resizable=yes",

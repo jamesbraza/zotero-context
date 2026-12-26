@@ -50,9 +50,13 @@ export function inSecondPhase(paperId: string): boolean {
 
 /**
  * The two-phase clipboard intro for chats that take a pasted PDF. Returns
- * true when this press put the PDF on the clipboard (phase 1).
+ * true when this press put the PDF on the clipboard (phase 1): `pdf`, or by
+ * default the paper's main one.
  */
-export async function clipboardIntro(top: Zotero.Item): Promise<boolean> {
+export async function clipboardIntro(
+  top: Zotero.Item,
+  pdf?: Zotero.Item,
+): Promise<boolean> {
   const { paperId, info } = paperInfoFromItem(top);
   const abstract = fieldText(top, "abstractNote").trim();
   const intro = composeIntro(info, abstract);
@@ -64,10 +68,7 @@ export async function clipboardIntro(top: Zotero.Item): Promise<boolean> {
     return false;
   }
 
-  const attachment = top.isAttachment()
-    ? top
-    : (await top.getBestAttachment()) || null;
-  const path = attachment ? await attachment.getFilePathAsync() : null;
+  const path = await pdfPathOf(pdf ?? top);
   if (!path) {
     // No PDF file — still useful: copy the intro text directly
     copyText(intro);

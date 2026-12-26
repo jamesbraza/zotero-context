@@ -18,9 +18,14 @@ import {
   unmountPane,
   watchFirstChat,
 } from "../adapter/chat-pane";
-import { findOpenReader, revealReader } from "../adapter/reader";
+import {
+  findOpenReader,
+  getOpenReaders,
+  revealReader,
+} from "../adapter/reader";
 import { composeIntro, newChatUrls } from "../core/chat-start";
 import { getPref, setPref } from "../utils/prefs";
+import { focusedMainWindow } from "../utils/windows";
 import { todayISO } from "./chat-links/dialog";
 import { linkChat } from "./chat-links/store";
 import { fieldText, paperInfoFromItem } from "./grab-session";
@@ -28,6 +33,8 @@ import { notify } from "./notify";
 import { clipboardIntro, pdfPathOf } from "./paper-intro";
 
 type ReaderInstance = _ZoteroTypes.ReaderInstance;
+
+const TAB_LOAD_TIMEOUT_MS = 10_000;
 
 /** Stop-watching handles for chats started in each pane. */
 const watchers = new Map<ChatPane, () => void>();
@@ -60,7 +67,8 @@ async function pdfAttachmentOf(top: Zotero.Item): Promise<Zotero.Item | null> {
   return best && best.isPDFAttachment() ? best : null;
 }
 
-function topItemOf(reader: ReaderInstance): Zotero.Item | null {
+/** A reader tab's item is its attachment; chats are about its parent. */
+export function topItemOf(reader: ReaderInstance): Zotero.Item | null {
   const attachment = Zotero.Items.get(reader.itemID ?? -1);
   return attachment ? (attachment.parentItem ?? attachment) : null;
 }
@@ -74,12 +82,39 @@ async function readerFor(top: Zotero.Item): Promise<ReaderInstance | null> {
     revealReader(open);
     return open;
   }
-  const reader = await Zotero.Reader.open(attachment.id);
-  return reader ?? null;
+  const reader = await Zotero.Reader.open(attachment.id, undefined, {
+    // Zotero 11 would open it in a window with a library
+    window: focusedMainWindow() ?? undefined,
+  } as Parameters<typeof Zotero.Reader.open>[2]);
+  if (reader) return reader;
+  // The paper has a tab that Zotero hasn't loaded yet (as after a restart), so
+  // it only selected the tab, which loads by itself
+  const deadline = Date.now() + TAB_LOAD_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    const loaded = findOpenReader(attachment.id);
+    if (loaded) return loaded;
+    await new Promise<void>((r) => {
+      setTimeout(r, 100);
+    });
+  }
+  return null;
 }
 
-async function paneFor(top: Zotero.Item): Promise<ChatPane | null> {
-  const reader = await readerFor(top);
+/** The reader a chat was started from, if it can still hold the pane: showing a
+ * PDF, and in a tab, which Zotero 10's separate reader windows don't have. */
+function startedFrom(reader: ReaderInstance | null): ReaderInstance | null {
+  if (!reader?.tabID || !getOpenReaders().includes(reader)) return null;
+  const attachment = Zotero.Items.get(reader.itemID ?? -1);
+  if (!attachment || !attachment.isPDFAttachment()) return null;
+  revealReader(reader);
+  return reader;
+}
+
+async function paneFor(
+  top: Zotero.Item,
+  from: ReaderInstance | null = null,
+): Promise<ChatPane | null> {
+  const reader = startedFrom(from) ?? (await readerFor(top));
   if (!reader) return null;
   return mountPane(reader, {
     width: getPref("chatPaneWidth"),
@@ -102,11 +137,15 @@ function closePane(reader: ReaderInstance): void {
 }
 
 /**
- * Start a claude.ai chat beside the paper's PDF. Resolves false when the
- * paper has no PDF to show (the caller falls back to the browser).
+ * Start a claude.ai chat beside the paper's PDF: the one in `from`, the reader
+ * the user started it in, if any. Resolves false when the paper has no PDF to
+ * show (the caller falls back to the browser).
  */
-export async function startPaneChat(top: Zotero.Item): Promise<boolean> {
-  const pane = await paneFor(top);
+export async function startPaneChat(
+  top: Zotero.Item,
+  from: ReaderInstance | null = null,
+): Promise<boolean> {
+  const pane = await paneFor(top, from);
   if (!pane) return false;
   watchers.get(pane)?.();
   watchers.delete(pane);
@@ -134,7 +173,9 @@ export async function startPaneChat(top: Zotero.Item): Promise<boolean> {
   }
 
   const { info } = paperInfoFromItem(top);
-  const path = await pdfPathOf(top);
+  // The PDF beside the pane, which may not be the paper's main one
+  const pdf = Zotero.Items.get(pane.reader.itemID ?? -1) || undefined;
+  const path = await pdfPathOf(pdf ?? top);
   const bytes = path ? await IOUtils.read(path) : null;
   const filled = await fillChatBox(pane, {
     bytes,
@@ -150,7 +191,7 @@ export async function startPaneChat(top: Zotero.Item): Promise<boolean> {
       }) — pasting instead`,
       false,
     );
-    await clipboardIntro(top);
+    await clipboardIntro(top, pdf);
   }
   return true;
 }
