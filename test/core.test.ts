@@ -634,6 +634,15 @@ const SECTION_CASES: {
   },
 ];
 
+/** Ways Zotero's private sentence-to-page mapper could stop working. */
+const BROKEN_MAPPERS: { name: string; mapper: object }[] = [
+  {
+    name: "no sentence can be mapped",
+    mapper: { sdtToSourcePosition: () => null },
+  },
+  { name: "the sentence mapper is gone", mapper: {} },
+];
+
 /** Minimal SDT document over the given top-level blocks. */
 const sdt = (content: SDTStructure["content"]): SDTStructure => ({ content });
 
@@ -1583,12 +1592,19 @@ describe("core", function () {
   describe("locating grabs without sentences or sections", function () {
     /** A stand-in for a reader whose structured text holds one figure and
      * its caption, but whose sentences can't be mapped to the page. */
-    const fakeReader = (outline: unknown[] = [], itemID?: number) => {
+    const fakeReader = ({
+      outline = [],
+      itemID,
+      mapper = { sdtToSourcePosition: () => null },
+    }: {
+      outline?: unknown[];
+      itemID?: number;
+      mapper?: object;
+    } = {}) => {
       const structure = sdt([
         placed("image", [50, 500, 280, 700]),
         placed("caption", [50, 470, 280, 490], "Figure 1. Setup"),
       ]);
-      const mapper = { sdtToSourcePosition: () => null };
       const pdfDocument = { getOutline2: () => Promise.resolve(outline) };
       return {
         itemID,
@@ -1602,6 +1618,19 @@ describe("core", function () {
     };
     const FIGURE: Rect = [50, 500, 280, 700];
 
+    for (const { name, mapper } of BROKEN_MAPPERS) {
+      it(`figures are still numbered when ${name}`, async function () {
+        const { getLayout, getSegments, segmentsUnavailable } =
+          await import("../src/adapter/reader");
+        const reader = fakeReader({ mapper });
+        assert.isNull(await getSegments(reader));
+        assert.isTrue(segmentsUnavailable(reader));
+        const layout = await getLayout(reader, "");
+        assert.ok(layout, "layout loads");
+        assert.equal(figureLabel(layout, 0, FIGURE), "Figure 1");
+      });
+    }
+
     it("the paper's title is no section in the PDF outline either", async function () {
       const { locateGrab } = await import("../src/modules/grab-session");
       const paper = new Zotero.Item("journalArticle");
@@ -1614,12 +1643,19 @@ describe("core", function () {
         });
         const title = entry("A Paper — Title");
         assert.deepEqual(
-          await locateGrab(fakeReader([title], paper.id), 0, FIGURE),
+          await locateGrab(
+            fakeReader({ outline: [title], itemID: paper.id }),
+            0,
+            FIGURE,
+          ),
           { section: undefined, figure: "Figure 1" },
         );
         assert.deepEqual(
           await locateGrab(
-            fakeReader([title, entry("Methods")], paper.id),
+            fakeReader({
+              outline: [title, entry("Methods")],
+              itemID: paper.id,
+            }),
             0,
             FIGURE,
           ),

@@ -69,8 +69,15 @@ export async function waitForViewInitialized(
   }
 }
 
-/** Readers whose SDT load completed without usable sentences. */
+/** Readers whose SDT load completed without a usable document. */
 const sdtUnavailable = new WeakSet<object>();
+/** Readers whose SDT loaded, but gave no sentences on the page. Its blocks
+ * can still locate grabs (see getLayout). */
+const sentencesUnavailable = new WeakSet<object>();
+
+/** Whether the reader's Reader has the SDT loader (Zotero version churn). */
+const hasSDTLoader = (reader: ReaderInstance) =>
+  typeof getInternalReader(reader)?._loadSDT === "function";
 
 /**
  * Whether sentence segments are *permanently* unavailable for this reader:
@@ -85,8 +92,9 @@ const sdtUnavailable = new WeakSet<object>();
 export function segmentsUnavailable(reader: ReaderInstance): boolean {
   if (!getView(reader)) return false;
   return (
-    typeof getInternalReader(reader)?._loadSDT !== "function" ||
-    sdtUnavailable.has(reader)
+    !hasSDTLoader(reader) ||
+    sdtUnavailable.has(reader) ||
+    sentencesUnavailable.has(reader)
   );
 }
 
@@ -109,7 +117,7 @@ function addRects(
  * (`_loadSDT()` → {structure, mapper}, the layer Read Aloud and Reading Mode
  * use). Null when the view is not up yet (transient), or when the document
  * has no usable SDT, which segmentsUnavailable then reports as final. Throws
- * are left to callers.
+ * are left to callers, and so is checking the mapper: only sentences need it.
  *
  * `_loadSDT` resolves a content-compartment object: waive Xrays to read it,
  * and clone the structure into plain privileged data for the core.
@@ -117,18 +125,16 @@ function addRects(
 async function loadSDT(
   reader: ReaderInstance,
 ): Promise<{ structure: SDTStructure; mapper: any; win: any } | null> {
-  const ir = getInternalReader(reader);
   const win = getView(reader)?._iframeWindow;
-  if (!win || segmentsUnavailable(reader)) return null;
-  const loaded: unknown = await ir._loadSDT();
+  if (!win || !hasSDTLoader(reader) || sdtUnavailable.has(reader)) return null;
+  const loaded: unknown = await getInternalReader(reader)._loadSDT();
   const sdt = loaded ? Components.utils.waiveXrays(loaded) : null;
-  const mapper = sdt?.mapper;
-  if (typeof mapper?.sdtToSourcePosition !== "function") {
+  if (!Array.isArray(sdt?.structure?.content)) {
     sdtUnavailable.add(reader);
     return null;
   }
   const structure = JSON.parse(JSON.stringify(sdt.structure)) as SDTStructure;
-  return { structure, mapper, win };
+  return { structure, mapper: sdt.mapper, win };
 }
 
 /**
@@ -149,11 +155,11 @@ export async function getLayout(
 }
 
 /**
- * Sentence segments from Zotero's Structured Document Text, split into sentences by core/sdt-sentences, then mapped
- * to page rects by the reader's position mapper. Returns null when the view
- * is not up yet or the attempt throws (logged) — both transient — or when
- * the document has no usable SDT, which segmentsUnavailable then reports as
- * final.
+ * Sentence segments from Zotero's Structured Document Text: split by
+ * core/sdt-sentences, then mapped to page rects by the reader's position
+ * mapper. Returns null when the view is not up yet or the attempt throws
+ * (logged) — both transient — or when the document has no usable SDT or
+ * sentences, which segmentsUnavailable then reports as final.
  *
  * Each range is cloned into the reader window before the mapper gets it.
  */
@@ -164,6 +170,10 @@ export async function getSegments(
     const sdt = await loadSDT(reader);
     if (!sdt) return null;
     const { structure, mapper, win } = sdt;
+    if (typeof mapper?.sdtToSourcePosition !== "function") {
+      sentencesUnavailable.add(reader);
+      return null;
+    }
     const sentences: ReaderSentence[] = [];
     for (const s of sdtSentenceRanges(structure)) {
       const byPage = new Map<number, PdfRect[]>();
@@ -188,7 +198,7 @@ export async function getSegments(
       });
     }
     if (!sentences.length) {
-      sdtUnavailable.add(reader);
+      sentencesUnavailable.add(reader);
       return null;
     }
     return sentences;
