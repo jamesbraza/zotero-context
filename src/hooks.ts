@@ -1,4 +1,5 @@
 import { initLocale } from "./utils/locale";
+import { logError } from "./utils/log";
 import { registerBundleDelivery } from "./modules/bundle-delivery";
 import {
   registerChatLinkMenus,
@@ -69,16 +70,26 @@ function onMainWindowUnload(win: Window): void {
 }
 
 function onShutdown(): void {
-  // Grab mode attaches capture listeners directly to reader documents;
-  // without this they would survive plugin disable and swallow every click
-  deactivateAllGrabModes();
-  // The claude.ai pane lives in reader tabs and would outlive the plugin too
-  unregisterPaneMoves();
-  closeAllPanes();
-  releasePaneTabs();
-  // The MCP socket would likewise outlive a disabled plugin
-  unregisterMcpServer();
-  unregisterChatLinkMenus();
+  for (const cleanUp of [
+    // Grab mode attaches capture listeners directly to reader documents;
+    // without this they would survive plugin disable and swallow every click
+    deactivateAllGrabModes,
+    // The claude.ai pane lives in reader tabs and would outlive the plugin too
+    unregisterPaneMoves,
+    closeAllPanes,
+    releasePaneTabs,
+    // The MCP socket would likewise outlive a disabled plugin, and keep its
+    // port from an updated one
+    unregisterMcpServer,
+    unregisterChatLinkMenus,
+  ]) {
+    // Each runs even if an earlier one fails
+    try {
+      cleanUp();
+    } catch (e) {
+      logError("onShutdown", e);
+    }
+  }
   delete addon.api.mcp;
   ztoolkit.unregisterAll();
   // Remove addon object

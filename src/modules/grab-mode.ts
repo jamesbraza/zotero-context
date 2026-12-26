@@ -176,9 +176,13 @@ export function deactivateAllGrabModes(win?: Window) {
   for (const reader of [...activeReaders]) {
     if (win && readerWindow(reader) !== win) continue;
     const state = states.get(reader);
-    if (state?.active) {
+    if (!state?.active) continue;
+    try {
       deactivate(reader, state);
       syncButton(state);
+    } catch (e) {
+      // Its tab was closed with grab mode on, so its button is a dead object
+      logError("deactivateAllGrabModes", e);
     }
   }
 }

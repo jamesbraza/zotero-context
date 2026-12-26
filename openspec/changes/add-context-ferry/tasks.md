@@ -109,15 +109,17 @@
 - [x] 10.8 Section locators from the structured-text outline (block refs), matched by block area
       (`src/core/sdt-layout.ts`); height on the page alone misplaced grabs in two-column papers
 - [ ] 10.9 Paper-intro citation via `Zotero.QuickCopy` (the user's citation style)
-- [ ] 10.10 MCP `get_paper_text` over `Zotero.SDT` (trail-scoped, sectioned by the outline)
+- [ ] 10.10 MCP `get_paper_text` over `Zotero.SDT` (trail-scoped, sectioned by the outline). On
+      hold: Zotero is building its own MCP server (<https://github.com/zotero/zotero/pull/6111>)
 - [ ] 10.11 Structured-text behavior on scanned/OCR PDFs and large documents
 - [ ] 10.12 Reader toolbar buttons from a previous plugin instance (⌖ grab mode, 💬 New chat) stay
       in already-open reader tabs after a plugin reload or update and keep calling the old build's
-      code until the tab is reopened; remove or re-render them on shutdown (seen while building chat
-      links, 2026-11-20)
+      code until the tab is reopened; remove them on shutdown and add them to open readers on
+      startup, as Zotero won't re-render them (seen while building chat links, 2026-11-20)
 - [ ] 10.13 Optional setting to skip Zotero's "Open the claude link with Claude?" confirmation for
-      `claude://` links (per-scheme pref `network.protocol-handler.warn-external.claude`); today it
-      appears each time a chat starts in the Claude desktop app
+      `claude://` links; today it appears each time a chat starts in the Claude desktop app. Try
+      `nsIHandlerInfo.launchWithURI`: the pref `network.protocol-handler.warn-external.claude`
+      doesn't stop it
 - [ ] 10.14 "Start and link immediately" for other agent harnesses that accept a caller-chosen
       session ID, like Claude Code's `--session-id`: Gemini CLI, Qwen Code, Copilot CLI, and Pi
       (`--session-id`; syntax sources in the archived add-chat-links design.md)
@@ -132,6 +134,12 @@
 - [ ] 10.17 Keep an incognito claude.ai chat when Zotero unloads its paper. claude.ai doesn't save
       incognito chats, so reopening one by URL may not bring it back. Left out on purpose (YAGNI):
       do it only if someone uses incognito chats in the pane
+- [ ] 10.18 Fix section labels on Zotero 11 for PDFs with only a few bookmarks: its outline no longer
+      adds detected headings to those, so a grab from Results can be labeled "Abstract"
+- [ ] 10.19 Keep grab mode working after pages are deleted or rotated, and support Reading Mode and
+      the second half of a split view
+- [ ] 10.20 Test with the two prefs Zotero 11 plans to drop flipped:
+      `security.allow_unsafe_subscript_loads=false` and `security.chrome_baseline_csp.enabled=true`
 
 ## 11. Manual checks on Zotero 10 (to test)
 

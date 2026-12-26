@@ -12,6 +12,7 @@ import {
   newChatUrls,
   sessionNameFor,
 } from "../core/chat-start";
+import { focusedReader } from "../adapter/reader";
 import { getPref, setPref } from "../utils/prefs";
 import {
   type ChatCopy,
@@ -21,7 +22,7 @@ import {
 } from "./chat-links/store";
 import { todayISO } from "./chat-links/dialog";
 import { listBoxProps, paintListBox, toggleProps } from "./chat-links/list-box";
-import { startPaneChat } from "./chat-pane";
+import { startPaneChat, topItemOf } from "./chat-pane";
 import { copyText } from "./clipboard";
 import { fieldText, paperInfoFromItem, trail } from "./grab-session";
 import { registerChord } from "./hotkeys";
@@ -253,8 +254,14 @@ async function startClaudeAi(
   Zotero.launchURL(app === "desktop" ? urls.desktop : urls.web);
 }
 
-/** Start a chat about `top` in the preferred place (asking if unset). */
-async function startChat(top: Zotero.Item): Promise<void> {
+/**
+ * Start a chat about `top` in the preferred place (asking if unset), beside
+ * `reader` if it was started from one.
+ */
+async function startChat(
+  top: Zotero.Item,
+  reader: _ZoteroTypes.ReaderInstance | null,
+): Promise<void> {
   const { paperId } = paperInfoFromItem(top);
   // The second press of the two-phase intro just copies the intro text
   if (inSecondPhase(paperId)) {
@@ -277,16 +284,9 @@ async function startChat(top: Zotero.Item): Promise<void> {
       return;
     case "claude-zotero":
       // No PDF to show beside: open claude.ai in the browser instead
-      if (!(await startPaneChat(top))) await startClaudeAi(top, "web");
+      if (!(await startPaneChat(top, reader))) await startClaudeAi(top, "web");
       return;
   }
-}
-
-/** A reader tab's item is its attachment; start chats about its parent. */
-function readerTop(reader: _ZoteroTypes.ReaderInstance): Zotero.Item | null {
-  const attachment = Zotero.Items.get(reader.itemID ?? -1);
-  if (!attachment) return null;
-  return attachment.parentItem ?? attachment;
 }
 
 export function registerChatStart(): void {
@@ -294,12 +294,13 @@ export function registerChatStart(): void {
     "i",
     () =>
       void guard("Start chat", async () => {
+        const reader = focusedReader();
         const top = getFocusedTopItem();
         if (!top) {
           notify("Start chat: open a paper or select an item first", false);
           return;
         }
-        await startChat(top);
+        await startChat(top, reader);
       }),
   );
 
@@ -312,8 +313,8 @@ export function registerChatStart(): void {
       button.textContent = "💬";
       button.style.fontSize = "15px";
       button.addEventListener("click", () => {
-        const top = readerTop(reader);
-        if (top) void guard("Start chat", () => startChat(top));
+        const top = topItemOf(reader);
+        if (top) void guard("Start chat", () => startChat(top, reader));
       });
       append(button);
     },
