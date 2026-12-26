@@ -2,6 +2,7 @@ import { GrabTrail } from "../core/trail";
 import { sectionLabelFromTitle, type PaperInfo } from "../core/provenance";
 import {
   figureLabel,
+  isPaperTitle,
   sectionAt,
   type DocumentLayout,
   type Rect,
@@ -58,8 +59,19 @@ function perReader<T>(load: (reader: ReaderInstance) => Promise<T | null>) {
   };
 }
 
-const layoutFor = perReader(getLayout);
-const outlineFor = perReader(getOutlineEntries);
+function paperTitle(reader: ReaderInstance): string {
+  const attachment = reader.itemID && Zotero.Items.get(reader.itemID);
+  return attachment
+    ? fieldText(attachment.parentItem ?? attachment, "title")
+    : "";
+}
+
+const layoutFor = perReader((reader) => getLayout(reader, paperTitle(reader)));
+const outlineFor = perReader(async (reader) => {
+  const entries = await getOutlineEntries(reader);
+  const title = paperTitle(reader);
+  return entries?.filter((e) => !isPaperTitle(e.title, title)) ?? null;
+});
 
 /** The layout when it can name sections, else the outline to use instead. */
 async function loadLocators(reader: ReaderInstance): Promise<{
@@ -92,7 +104,6 @@ export async function locateGrab(
   reader: ReaderInstance,
   pageIndex: number,
   region: Rect,
-  paperTitle: string,
 ): Promise<Pick<GrabSource, "section" | "figure">> {
   const loaded = await withTimeout(loadLocators(reader), LOCATE_TIMEOUT_MS);
   // Only the outline may be what's slow: figures need just the layout
@@ -100,7 +111,7 @@ export async function locateGrab(
     ? loaded.layout
     : await withTimeout(layoutFor(reader), 0);
   const title = layout?.sections.length
-    ? sectionAt(layout, pageIndex, region, paperTitle)
+    ? sectionAt(layout, pageIndex, region)
     : loaded?.outline && sectionFromOutline(loaded.outline, pageIndex, region);
   return {
     section: title ? sectionLabelFromTitle(title) : undefined,

@@ -52,22 +52,32 @@ function nodeText(node: SDTNode): string {
 const NUMBERED_HEADING =
   /^\s*(?:\d+(?:\.\d+)*\.?|[A-Z](?:\.\d+)+\.?|[A-Z]\.|[IVX]+\.)\s/;
 
+const plain = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+
+/** Whether an outline entry is the paper's own title, not a section. */
+export const isPaperTitle = (title: string, paperTitle: string): boolean =>
+  plain(title) === plain(paperTitle);
+
 /**
- * Section headings in reading order. When the paper numbers its headings, an
- * unnumbered one nested below them is a boxed statement or run-in title, not
- * a section, so it is left out; top-level ones ("References") stay.
+ * Section headings in reading order, without the paper's own title. When the
+ * paper numbers its headings, an unnumbered one nested below them is a boxed
+ * statement or run-in title, not a section, so it is left out; top-level ones
+ * ("References") stay.
  */
 function collectSections(
   outline: readonly SDTOutlineItem[],
+  paperTitle: string,
 ): DocumentLayout["sections"] {
   const all: { title: string; blockIndex: number; depth: number }[] = [];
   const walk = (items: readonly SDTOutlineItem[], depth: number) => {
     for (const { title, ref, children } of items) {
       const blockIndex = ref?.[0];
-      if (title?.trim() && blockIndex !== undefined) {
+      const isTitle = isPaperTitle(title ?? "", paperTitle);
+      if (title?.trim() && blockIndex !== undefined && !isTitle) {
         all.push({ title, blockIndex, depth });
       }
-      if (children) walk(children, depth + 1);
+      // Sections nested under the paper's title are still top-level ones
+      if (children) walk(children, isTitle ? depth : depth + 1);
     }
   };
   walk(outline, 0);
@@ -80,7 +90,14 @@ function collectSections(
     .map(({ title, blockIndex }) => ({ title, blockIndex }));
 }
 
-export function buildLayout(structure: SDTStructure): DocumentLayout {
+/**
+ * Layout of a document. Only top-level blocks are needed: Zotero gives each
+ * one, lists included, its area on the page, and outline items refer to them.
+ */
+export function buildLayout(
+  structure: SDTStructure,
+  paperTitle: string,
+): DocumentLayout {
   const pages: DocumentLayout["pages"] = new Map();
   for (const [index, node] of structure.content.entries()) {
     if (node.flowClass === "excluded") continue;
@@ -98,7 +115,10 @@ export function buildLayout(structure: SDTStructure): DocumentLayout {
       else pages.set(pageIndex, [block]);
     }
   }
-  return { pages, sections: collectSections(structure.catalog?.outline ?? []) };
+  return {
+    pages,
+    sections: collectSections(structure.catalog?.outline ?? [], paperTitle),
+  };
 }
 
 const area = (r: Rect) => Math.max(0, r[2] - r[0]) * Math.max(0, r[3] - r[1]);
@@ -288,18 +308,14 @@ export function figureLabel(
   return free.length === 1 ? join(free) : undefined;
 }
 
-const plain = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
-
 /**
  * Title of the section a page region falls in: the last heading at or before
- * the region's block in reading order. Undefined before the first heading;
- * the paper's own title doesn't count as one.
+ * the region's block in reading order. Undefined before the first heading.
  */
 export function sectionAt(
   layout: DocumentLayout,
   pageIndex: number,
   region: Rect,
-  paperTitle: string,
 ): string | undefined {
   let block: LayoutBlock | undefined;
   let bestOverlap = 0;
@@ -317,7 +333,5 @@ export function sectionAt(
   }
   if (!block) return undefined;
   const { index } = block;
-  return layout.sections.findLast(
-    (s) => s.blockIndex <= index && plain(s.title) !== plain(paperTitle),
-  )?.title;
+  return layout.sections.findLast((s) => s.blockIndex <= index)?.title;
 }

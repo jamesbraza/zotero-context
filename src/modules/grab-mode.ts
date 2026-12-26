@@ -656,9 +656,7 @@ async function handleTextClick(
   const pageIndex = first.pageIndex;
   const line = first.rects[0];
   // Only the section: a quoted caption already names its figure
-  const section =
-    line &&
-    (await locateGrab(reader, pageIndex, line, paper.info.title)).section;
+  const section = line && (await locateGrab(reader, pageIndex, line)).section;
   const { grab, isFirstForPaper } = trail.append({
     ts: Date.now(),
     kind: "text",
@@ -776,7 +774,7 @@ async function handleAreaClick(
       paperId: paper.paperId,
       pageIndex,
       pageLabel: getPageLabel(reader, pageIndex),
-      ...(await locateGrab(reader, pageIndex, region, paper.info.title)),
+      ...(await locateGrab(reader, pageIndex, region)),
     },
   });
   await deliverGrab(doc, grab, isFirstForPaper, paper.info);

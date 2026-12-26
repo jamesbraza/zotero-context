@@ -1432,37 +1432,83 @@ describe("core", function () {
 
     for (const { name, blocks, grab, expected } of FIGURE_CASES) {
       it(`figure label: ${name}`, function () {
-        assert.equal(figureLabel(buildLayout(sdt(blocks)), 0, grab), expected);
+        assert.equal(
+          figureLabel(buildLayout(sdt(blocks), ""), 0, grab),
+          expected,
+        );
       });
     }
 
     for (const { name, grab, expected } of SECTION_CASES) {
       it(`section: ${name}`, function () {
         assert.equal(
-          sectionAt(buildLayout(TWO_COLUMNS), 0, grab, TWO_COLUMN_TITLE),
+          sectionAt(buildLayout(TWO_COLUMNS, TWO_COLUMN_TITLE), 0, grab),
           expected,
         );
       });
     }
 
     it("section: keeps nested headings when the paper has no numbering", function () {
-      const layout = buildLayout({
-        content: [
-          placed("heading", [50, 700, 200, 710], "Methods"),
-          placed("heading", [50, 680, 200, 690], "Data"),
-          placed("paragraph", [50, 500, 280, 670], "We collected"),
-        ],
-        catalog: {
-          outline: [
-            {
-              title: "Methods",
-              ref: [0],
-              children: [{ title: "Data", ref: [1] }],
-            },
+      const layout = buildLayout(
+        {
+          content: [
+            placed("heading", [50, 700, 200, 710], "Methods"),
+            placed("heading", [50, 680, 200, 690], "Data"),
+            placed("paragraph", [50, 500, 280, 670], "We collected"),
           ],
+          catalog: {
+            outline: [
+              {
+                title: "Methods",
+                ref: [0],
+                children: [{ title: "Data", ref: [1] }],
+              },
+            ],
+          },
         },
-      });
-      assert.equal(sectionAt(layout, 0, [50, 500, 280, 600], ""), "Data");
+        "",
+      );
+      assert.equal(sectionAt(layout, 0, [50, 500, 280, 600]), "Data");
+    });
+
+    it("section: keeps headings nested under the paper's title", function () {
+      const layout = buildLayout(
+        {
+          content: [
+            placed("heading", [50, 700, 200, 710], "A Paper"),
+            placed("heading", [50, 680, 200, 690], "1. Methods"),
+            placed("heading", [50, 660, 200, 670], "2. Results"),
+            placed("heading", [50, 640, 200, 650], "References"),
+            placed("list", [50, 500, 280, 630], "[1] Someone"),
+          ],
+          catalog: {
+            outline: [
+              {
+                title: "A Paper",
+                ref: [0],
+                children: [
+                  { title: "1. Methods", ref: [1] },
+                  { title: "2. Results", ref: [2] },
+                  { title: "References", ref: [3] },
+                ],
+              },
+            ],
+          },
+        },
+        "A Paper",
+      );
+      assert.equal(sectionAt(layout, 0, [50, 500, 280, 600]), "References");
+    });
+
+    it("an outline with only the paper's title has no sections", function () {
+      const layout = buildLayout(
+        {
+          content: [placed("heading", [50, 700, 200, 710], "A Paper: Title")],
+          catalog: { outline: [{ title: "A Paper: Title", ref: [0] }] },
+        },
+        "A paper — title",
+      );
+      assert.isEmpty(layout.sections);
     });
   });
 
@@ -1532,6 +1578,57 @@ describe("core", function () {
         assert.equal(truncateToWidth(ctx, input, 100), expected);
       });
     }
+  });
+
+  describe("locating grabs without sentences or sections", function () {
+    /** A stand-in for a reader whose structured text holds one figure and
+     * its caption, but whose sentences can't be mapped to the page. */
+    const fakeReader = (outline: unknown[] = [], itemID?: number) => {
+      const structure = sdt([
+        placed("image", [50, 500, 280, 700]),
+        placed("caption", [50, 470, 280, 490], "Figure 1. Setup"),
+      ]);
+      const mapper = { sdtToSourcePosition: () => null };
+      const pdfDocument = { getOutline2: () => Promise.resolve(outline) };
+      return {
+        itemID,
+        _internalReader: {
+          _loadSDT: () => Promise.resolve({ structure, mapper }),
+          _primaryView: {
+            _iframeWindow: { PDFViewerApplication: { pdfDocument } },
+          },
+        },
+      } as unknown as _ZoteroTypes.ReaderInstance;
+    };
+    const FIGURE: Rect = [50, 500, 280, 700];
+
+    it("the paper's title is no section in the PDF outline either", async function () {
+      const { locateGrab } = await import("../src/modules/grab-session");
+      const paper = new Zotero.Item("journalArticle");
+      paper.setField("title", "A Paper: Title");
+      await paper.saveTx();
+      try {
+        const entry = (title: string) => ({
+          title,
+          location: { position: { pageIndex: 0, rects: [[50, 750, 90, 760]] } },
+        });
+        const title = entry("A Paper — Title");
+        assert.deepEqual(
+          await locateGrab(fakeReader([title], paper.id), 0, FIGURE),
+          { section: undefined, figure: "Figure 1" },
+        );
+        assert.deepEqual(
+          await locateGrab(
+            fakeReader([title, entry("Methods")], paper.id),
+            0,
+            FIGURE,
+          ),
+          { section: "Methods", figure: "Figure 1" },
+        );
+      } finally {
+        await paper.eraseTx();
+      }
+    });
   });
 
   describe("adapter/dataUrlBytes", function () {

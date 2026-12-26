@@ -137,10 +137,11 @@ async function loadSDT(
  */
 export async function getLayout(
   reader: ReaderInstance,
+  paperTitle: string,
 ): Promise<DocumentLayout | null> {
   try {
     const sdt = await loadSDT(reader);
-    return sdt && buildLayout(sdt.structure);
+    return sdt && buildLayout(sdt.structure, paperTitle);
   } catch (e) {
     logError("getLayout", e);
     return null;

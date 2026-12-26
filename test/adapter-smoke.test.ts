@@ -176,14 +176,14 @@ describe("adapter smoke (live reader)", function () {
 
   it("grabs of a figure are located by number and section", async function () {
     this.timeout(CONVERGE_MS + 5_000);
-    const layout = await until(() => getLayout(reader), CONVERGE_MS);
+    const layout = await until(() => getLayout(reader, ""), CONVERGE_MS);
     assert.ok(layout, `layout loads (${segmentDiagnostics(reader)})`);
     // Page 3: Figure 1, the Transformer, above "3.1 Encoder and Decoder Stacks"
     const figure = layout.pages.get(2)?.find((b) => b.type === "image");
     assert.ok(figure, "the figure is an image block");
     assert.equal(figureLabel(layout, 2, figure.rect), "Figure 1");
     const located = await until(async () => {
-      const found = await locateGrab(reader, 2, figure.rect, "");
+      const found = await locateGrab(reader, 2, figure.rect);
       return found.section ? found : null;
     }, CONVERGE_MS);
     assert.equal(located?.figure, "Figure 1");
