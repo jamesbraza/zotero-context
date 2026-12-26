@@ -18,12 +18,22 @@ While grab mode is active, the plugin SHALL support capturing a rectangular regi
 
 ### Requirement: Faithful image rendering
 
-The captured region SHALL be rendered to a PNG image from the page's rendered content at a resolution sufficient for legibility of formulas and axis labels (at least the reader's current rendering scale), and SHALL stay within common chat upload limits (≤5 MB per image).
+The captured region SHALL be rendered to a PNG image in the PDF's original colors, regardless of the reader's color theme, at a resolution sufficient for legibility of formulas and axis labels, and SHALL stay within common chat upload limits (≤5 MB per image).
 
 #### Scenario: Formula legibility
 
 - **WHEN** the user captures a display formula at 100% zoom
 - **THEN** the resulting PNG is at least as legible as the on-screen rendering
+
+#### Scenario: Dark reader theme
+
+- **WHEN** the reader shows a white-paged PDF in a dark theme and the user captures a figure
+- **THEN** the resulting PNG has the PDF's white background and original figure colors, and the reader stays dark
+
+#### Scenario: Offscreen rendering unavailable
+
+- **WHEN** the reader's offscreen renderer is missing or fails
+- **THEN** the region is copied from the page as displayed, reader theme included
 
 ### Requirement: Ephemerality
 

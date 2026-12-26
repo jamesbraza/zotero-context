@@ -10,9 +10,9 @@
  * area grab remains.
  */
 import {
+  capturePageRegion,
   clearReaderSelection,
   clientToPdfPoint,
-  cropPageRegion,
   focusedReader,
   getOpenReaders,
   getPageAt,
@@ -61,6 +61,9 @@ interface PendingCorner {
   pdfY: number;
   pageIndex: number;
 }
+
+/** Smallest region worth grabbing, so a double click doesn't grab a speck. */
+const MIN_REGION_PX = 4;
 
 /** Marker for a page whose snap targets are still being computed. */
 const PENDING = "pending" as const;
@@ -727,19 +730,9 @@ async function handleAreaClick(
     height: Math.abs(ev.clientY - anchor.y),
   };
 
-  // Resolve everything that can bail BEFORE appending to the trail
-  const png = cropPageRegion(reader, pageEl, rect, MAX_IMAGE_BYTES);
-  if (!png) {
-    notify("Grab failed: could not render region", false);
-    return;
-  }
-  const doc = getReaderDocument(reader);
-  const paper = resolvePaper(reader);
-  if (!doc || !paper) return;
-
-  // Capture flash geometry in PDF space NOW: the awaits below can span a
-  // scroll or zoom, and the click-time client rect would go stale (the same
-  // hazard the anchor reprojection above guards)
+  // Convert the region to PDF space NOW: the awaits below can span a scroll
+  // or zoom, and the click-time client rect would go stale (the same hazard
+  // the anchor reprojection above guards)
   const pdfA = clientToPdfPoint(reader, pageEl, pageIndex, rect.left, rect.top);
   const pdfB = clientToPdfPoint(
     reader,
@@ -749,6 +742,29 @@ async function handleAreaClick(
     rect.top + rect.height,
   );
 
+  // Resolve everything that can bail BEFORE appending to the trail
+  const png =
+    pdfA && pdfB && Math.min(rect.width, rect.height) >= MIN_REGION_PX
+      ? await capturePageRegion(
+          reader,
+          pageIndex,
+          [
+            Math.min(pdfA.x, pdfB.x),
+            Math.min(pdfA.y, pdfB.y),
+            Math.max(pdfA.x, pdfB.x),
+            Math.max(pdfA.y, pdfB.y),
+          ],
+          MAX_IMAGE_BYTES,
+        )
+      : null;
+  if (!pdfA || !pdfB || !png) {
+    notify("Grab failed: could not render region", false);
+    return;
+  }
+  const doc = getReaderDocument(reader);
+  const paper = resolvePaper(reader);
+  if (!doc || !paper) return;
+
   const { grab, isFirstForPaper } = trail.append({
     ts: Date.now(),
     kind: "image",
@@ -757,14 +773,14 @@ async function handleAreaClick(
       paperId: paper.paperId,
       pageIndex,
       pageLabel: getPageLabel(reader, pageIndex),
-      section: await resolveSection(reader, pageIndex, pdfA?.y),
+      section: await resolveSection(reader, pageIndex, pdfA.y),
     },
   });
   await deliverGrab(doc, grab, isFirstForPaper, paper.info);
   // Confirm in place: reproject the captured region to the CURRENT client
   // space through a freshly-resolved page element; skip when unmounted
   const flashPageEl = getPageEl(reader, pageIndex);
-  if (!flashPageEl || !pdfA || !pdfB) return;
+  if (!flashPageEl) return;
   const client = pdfRectToClientRect(reader, flashPageEl, pageIndex, [
     pdfA.x,
     pdfA.y,

@@ -54,6 +54,21 @@ export async function addCaptionStrip(
   return canvas.toDataURL("image/png");
 }
 
+/** Return a PNG data URL of the image resized by a linear scale factor. */
+export async function scaleImage(
+  doc: Document,
+  pngDataUrl: string,
+  scale: number,
+): Promise<string> {
+  const img = await loadImage(doc, pngDataUrl);
+  const canvas = doc.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(img.width * scale));
+  canvas.height = Math.max(1, Math.round(img.height * scale));
+  const ctx = canvas.getContext("2d") as unknown as CanvasRenderingContext2D;
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/png");
+}
+
 /** Word-wrap into at most STRIP_MAX_LINES lines; ellipsize the last one. */
 export function wrapToWidth(
   ctx: CanvasRenderingContext2D,
@@ -89,7 +104,7 @@ function loadImage(doc: Document, src: string): Promise<HTMLImageElement> {
       resolve(img);
     };
     img.onerror = () => {
-      reject(new Error("caption strip: image load failed"));
+      reject(new Error("image load failed"));
     };
     img.src = src;
   });

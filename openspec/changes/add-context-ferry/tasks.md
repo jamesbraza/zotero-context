@@ -101,8 +101,8 @@
       font-style switch inside a text node and stretches the next glyph's box over the gap (VISTA,
       Han et al. 2026, p. 9, Figure 11 caption: "static.Bottom", "Figure 11:Evaluation"), so
       highlights start one space early and grabbed text loses the space; revisit when Zotero fixes it
-- [ ] 10.6 Area grabs via the reader's offscreen `renderRegionCrops` (sharp at any zoom; canvas
-      crop as fallback)
+- [x] 10.6 Area grabs via the reader's offscreen `renderRegionCrops` (sharp at any zoom, original
+      PDF colors under any reader theme; canvas crop as fallback)
 - [ ] 10.7 One-click figure/table/equation grabs from structured-text blocks with their captions
       (respect `flowClass`: the layout model can misclassify front matter)
 - [ ] 10.8 Section locators from the structured-text outline (block refs) via `sourceToSDTPosition`

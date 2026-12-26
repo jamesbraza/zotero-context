@@ -33,6 +33,7 @@ in the reader toolbar (or press `Ctrl+Alt+G`), and the cursor becomes a crosshai
   No drag-selection needed.
 - **Two-click area grab**: click two opposite corners of a figure, table, or formula
   to copy that region as an image. `Esc` cancels a pending corner.
+  The image keeps the PDF's original colors, even if you read in dark mode.
 - **Provenance on every grab**: the first grab from a paper carries its full citation;
   later grabs carry a compact locator
   (section names come from the PDF outline, embedded or Zotero-generated,

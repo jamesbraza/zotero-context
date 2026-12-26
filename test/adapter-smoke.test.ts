@@ -7,7 +7,10 @@ import {
   unmountPane,
 } from "../src/adapter/chat-pane";
 import {
+  capturePageRegion,
+  clientToPdfPoint,
   cropPageRegion,
+  dataUrlBytes,
   getOutlineEntries,
   getPageAt,
   getReaderDocument,
@@ -190,6 +193,100 @@ describe("adapter smoke (live reader)", function () {
       height: 60,
     });
     assert.match(png ?? "", /^data:image\/png/, "crop yields a PNG data URL");
+  });
+
+  it("area captures keep the PDF's own colors under a dark theme", async function () {
+    this.timeout(2 * CONVERGE_MS + 5_000);
+    // Strings and plain data only, so no cloning into the reader is needed
+    const internal = (
+      reader as unknown as {
+        _internalReader: {
+          _state: { colorScheme: string | null };
+          setColorScheme: (scheme: string | null) => void;
+        };
+      }
+    )._internalReader;
+    const doc = getReaderDocument(reader)!;
+    /** Page 1's canvas and a blank square in its top-left corner. */
+    const corner = () => {
+      const pageEl = doc.querySelector('.page[data-page-number="1"]');
+      const box = pageEl?.querySelector("canvas")?.getBoundingClientRect();
+      if (!pageEl || !box?.width) return null;
+      const rect = { left: box.left + 4, top: box.top + 4 };
+      return { pageEl, rect: { ...rect, width: 12, height: 12 } };
+    };
+    /** Mean RGB brightness (0-255) of a PNG. */
+    const brightness = async (png: string) => {
+      const img = doc.createElement("img");
+      await new Promise((resolve, reject) => {
+        img.onload = resolve;
+        img.onerror = reject;
+        img.src = png;
+      });
+      const canvas = doc.createElement("canvas");
+      canvas.width = img.width;
+      canvas.height = img.height;
+      const ctx = canvas.getContext(
+        "2d",
+      ) as unknown as CanvasRenderingContext2D;
+      ctx.drawImage(img, 0, 0);
+      const { data } = ctx.getImageData(0, 0, img.width, img.height);
+      let sum = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        sum += data[i] + data[i + 1] + data[i + 2];
+      }
+      return sum / (data.length / 4) / 3;
+    };
+    const displayed = async () => {
+      const c = corner();
+      const png = c && cropPageRegion(reader, c.pageEl, c.rect);
+      return png ? brightness(png) : null;
+    };
+
+    const original = internal._state.colorScheme;
+    try {
+      internal.setColorScheme("dark");
+      const dark = await until(async () => {
+        const value = await displayed();
+        return value !== null && value < 128;
+      }, CONVERGE_MS);
+      assert.isTrue(dark, "the reader draws the page dark");
+
+      const { pageEl, rect } = corner()!;
+      const a = clientToPdfPoint(reader, pageEl, 0, rect.left, rect.top)!;
+      const b = clientToPdfPoint(
+        reader,
+        pageEl,
+        0,
+        rect.left + rect.width,
+        rect.top + rect.height,
+      )!;
+      const png = await capturePageRegion(
+        reader,
+        0,
+        [a.x, b.y, b.x, a.y],
+        Infinity,
+      );
+      assert.ok(png, "region captured");
+      assert.equal(await brightness(png), 255, "captured blank paper is white");
+
+      // Most of the first page, text included, so the PNG has some weight
+      const region: [number, number, number, number] = [50, 50, 560, 740];
+      const full = await capturePageRegion(reader, 0, region, Infinity);
+      assert.ok(full, "large region captured");
+      const maxBytes = Math.floor(dataUrlBytes(full) / 4);
+      const capped = await capturePageRegion(reader, 0, region, maxBytes);
+      assert.match(capped ?? "", /^data:image\/png/);
+      assert.isBelow(dataUrlBytes(capped!), dataUrlBytes(full));
+      assert.isAbove(await brightness(capped!), 128, "still light when scaled");
+    } finally {
+      internal.setColorScheme(original);
+    }
+    const light = await until(async () => {
+      const value = await displayed();
+      return value !== null && value > 250;
+    }, CONVERGE_MS);
+    assert.isTrue(light, "the reader is light again");
   });
 
   it("claude.ai pane mounts beside the PDF, fills a chat box, and unmounts cleanly", async function () {
