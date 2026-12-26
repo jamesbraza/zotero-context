@@ -7,10 +7,12 @@ import {
   type ChatPane,
   chatTitle,
   fillChatBox,
+  followMovedTabs,
   getPane,
   getPanes,
   loadInPane,
   mountPane,
+  paneShows,
   paneWindow,
   setPaneTitle,
   unmountPane,
@@ -30,10 +32,37 @@ type ReaderInstance = _ZoteroTypes.ReaderInstance;
 /** Stop-watching handles for chats started in each pane. */
 const watchers = new Map<ChatPane, () => void>();
 
+let movesObserver: string | null = null;
+
+/** Keep panes with their reader tabs when those move to another window. */
+export function registerPaneMoves(): void {
+  movesObserver ??= Zotero.Notifier.registerObserver(
+    {
+      // Without awaiting anything first: Zotero is about to remove the old tab
+      notify: (event) => {
+        if (event === "select") followMovedTabs();
+      },
+    },
+    ["tab"],
+    "zotero-context-chat-pane",
+    1, // Before other observers, which might hold up later ones
+  );
+}
+
+export function unregisterPaneMoves(): void {
+  if (movesObserver) Zotero.Notifier.unregisterObserver(movesObserver);
+  movesObserver = null;
+}
+
 async function pdfAttachmentOf(top: Zotero.Item): Promise<Zotero.Item | null> {
   if (top.isPDFAttachment()) return top;
   const best = await top.getBestAttachment();
   return best && best.isPDFAttachment() ? best : null;
+}
+
+function topItemOf(reader: ReaderInstance): Zotero.Item | null {
+  const attachment = Zotero.Items.get(reader.itemID ?? -1);
+  return attachment ? (attachment.parentItem ?? attachment) : null;
 }
 
 /** The paper's open reader tab, or a newly opened one. */
@@ -112,10 +141,13 @@ export async function startPaneChat(top: Zotero.Item): Promise<boolean> {
     fileName: path ? PathUtils.filename(path) : "",
     text: composeIntro(info, fieldText(top, "abstractNote").trim()),
   });
-  if (filled !== "ok") {
+  // Closing the pane mid-fill calls the chat off, so leave the clipboard alone
+  if (filled !== "ok" && filled !== "closed") {
     ztoolkit.log(`claude.ai pane fill failed: ${filled}`);
     notify(
-      "Couldn't fill claude.ai's chat box (signed in?) — pasting instead",
+      `Couldn't fill claude.ai's chat box (${
+        filled === "moved" ? "its tab moved" : "signed in?"
+      }) — pasting instead`,
       false,
     );
     await clipboardIntro(top);
@@ -128,6 +160,17 @@ export async function openInPane(
   top: Zotero.Item,
   url: string,
 ): Promise<boolean> {
+  // Reloading a chat that's already showing would delete text not yet sent
+  const showing = getPanes().find(
+    (p) =>
+      getPane(p.reader) === p &&
+      topItemOf(p.reader)?.id === top.id &&
+      paneShows(p, url),
+  );
+  if (showing) {
+    revealReader(showing.reader);
+    return true;
+  }
   const pane = await paneFor(top);
   if (!pane) return false;
   watchers.get(pane)?.();
@@ -138,8 +181,8 @@ export async function openInPane(
 
 /** Close every pane, or just those in one window. */
 export function closeAllPanes(win?: Window): void {
-  // Not closePane: it misses panes whose tab closed or moved to another window
-  // before the first chat was linked, which are gone but still being watched
+  // Not closePane: it misses panes whose tab closed before the first chat was
+  // linked, which are gone but still being watched
   for (const [pane, stop] of [...watchers]) {
     if (win && paneWindow(pane) !== win) continue;
     stop();

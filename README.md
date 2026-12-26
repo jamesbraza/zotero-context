@@ -254,10 +254,12 @@ Project-wide security model, data flows, and accepted risks: [SECURITY.md](SECUR
 - Grabs are ephemeral: they're never written to your library, and the trail resets with Zotero.
   The only library writes are the chat-link notes you create.
 - Hotkeys are fixed for now; preferences for bindings and press-and-hold are planned.
-- On Zotero 11, moving a paper's tab to another window closes its claude.ai pane.
-  Messages you've sent are still in the chat on claude.ai,
-  but text you've typed and not sent is deleted, so copy that text before moving the tab.
-  Grab mode is unaffected: a paper with grab mode on still has grab mode on in the new window.
+- On Zotero 11, moving a paper's tab to another window while its PDF is still loading
+  closes its claude.ai pane, deleting text you've typed and not sent.
+  Once the PDF has loaded, the pane moves with the tab.
+- Papers with an open claude.ai pane stay in memory until you close the pane or the tab,
+  so that Zotero doesn't delete text you've typed and not sent.
+  Zotero unloads other papers you haven't looked at in a while.
 - Element-picking (click a figure to auto-bound it) is on the roadmap.
 
 ## Installation
