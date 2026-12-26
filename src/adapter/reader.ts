@@ -9,7 +9,7 @@
  * Access paths verified on Zotero 10.0.8 (spike S3, 2026-11-15 — see
  * openspec/changes/add-context-ferry/design.md).
  */
-import { scaleImage } from "../core/image";
+import { rotateImage, scaleImage } from "../core/image";
 import { buildLayout, type DocumentLayout } from "../core/sdt-layout";
 import { sdtSentenceRanges, type SDTStructure } from "../core/sdt-sentences";
 import { logError } from "../utils/log";
@@ -581,8 +581,12 @@ export async function capturePageRegion(
   }
 }
 
-/** Render a page region through the reader's offscreen renderer, which skips
- * the color theme; null when it is missing or fails. */
+/**
+ * Render a page region through the reader's offscreen renderer, which skips
+ * the color theme; null when it is missing or fails. The renderer applies the
+ * rotation saved in the PDF (Zotero's Edit → Rotate Page Left/Right), but not
+ * pdf.js's view-only one (Shift+R), so that is added here.
+ */
 async function renderPageRegion(
   reader: ReaderInstance,
   pageIndex: number,
@@ -599,7 +603,13 @@ async function renderPageRegion(
       ),
     );
     const png: unknown = crops?.[0];
-    return typeof png === "string" && png ? png : null;
+    if (typeof png !== "string" || !png) return null;
+    const win = view._iframeWindow;
+    const app = (win.wrappedJSObject ?? win).PDFViewerApplication;
+    const degrees: unknown = app?.pdfViewer?.pagesRotation;
+    return typeof degrees === "number" && degrees !== 0
+      ? await rotateImage(win.document, png, degrees)
+      : png;
   } catch (e) {
     logError(`renderPageRegion(p${pageIndex})`, e);
     return null;

@@ -71,6 +71,22 @@ async function until<T>(
   return last;
 }
 
+/** Decode a PNG data URL to its pixels. */
+async function pixels(doc: Document, png: string): Promise<ImageData> {
+  const img = doc.createElement("img");
+  await new Promise((resolve, reject) => {
+    img.onload = resolve;
+    img.onerror = reject;
+    img.src = png;
+  });
+  const canvas = doc.createElement("canvas");
+  canvas.width = img.width;
+  canvas.height = img.height;
+  const ctx = canvas.getContext("2d") as unknown as CanvasRenderingContext2D;
+  ctx.drawImage(img, 0, 0);
+  return ctx.getImageData(0, 0, img.width, img.height);
+}
+
 describe("adapter smoke (live reader)", function () {
   let attachment: Zotero.Item;
   let reader: ReaderInstance;
@@ -236,20 +252,7 @@ describe("adapter smoke (live reader)", function () {
     };
     /** Mean RGB brightness (0-255) of a PNG. */
     const brightness = async (png: string) => {
-      const img = doc.createElement("img");
-      await new Promise((resolve, reject) => {
-        img.onload = resolve;
-        img.onerror = reject;
-        img.src = png;
-      });
-      const canvas = doc.createElement("canvas");
-      canvas.width = img.width;
-      canvas.height = img.height;
-      const ctx = canvas.getContext(
-        "2d",
-      ) as unknown as CanvasRenderingContext2D;
-      ctx.drawImage(img, 0, 0);
-      const { data } = ctx.getImageData(0, 0, img.width, img.height);
+      const { data } = await pixels(doc, png);
       let sum = 0;
       for (let i = 0; i < data.length; i += 4) {
         sum += data[i] + data[i + 1] + data[i + 2];
@@ -306,6 +309,60 @@ describe("adapter smoke (live reader)", function () {
       return value !== null && value > 250;
     }, CONVERGE_MS);
     assert.isTrue(light, "the reader is light again");
+  });
+
+  it("area captures are turned the way the reader shows the page", async function () {
+    this.timeout(CONVERGE_MS);
+    const view = (
+      reader as unknown as {
+        _internalReader: {
+          _primaryView: { rotateLeft: () => void; rotateRight: () => void };
+        };
+      }
+    )._internalReader._primaryView;
+    const doc = getReaderDocument(reader)!;
+    // Wide, and covers the title and authors, so no two rotations look alike
+    const capture = async () => {
+      const png = await capturePageRegion(
+        reader,
+        0,
+        [100, 500, 510, 700],
+        Infinity,
+      );
+      assert.ok(png, "region captured");
+      return pixels(doc, png);
+    };
+    const upright = await capture();
+    assert.isAbove(upright.width, upright.height);
+    let turned: ImageData;
+    view.rotateRight();
+    try {
+      turned = await capture();
+    } finally {
+      view.rotateLeft();
+    }
+    assert.deepEqual(
+      [turned.width, turned.height],
+      [upright.height, upright.width],
+      "width and height swap",
+    );
+    // Turned right, the upright image's left column becomes the top row
+    let different = 0;
+    for (let y = 0; y < upright.height; y++) {
+      for (let x = 0; x < upright.width; x++) {
+        const from = (y * upright.width + x) * 4;
+        const to = (x * turned.width + (upright.height - 1 - y)) * 4;
+        if (Math.abs(upright.data[from] - turned.data[to]) > 8) different++;
+      }
+    }
+    assert.equal(different, 0, "pixels are those of the upright image, turned");
+
+    const back = await capture();
+    assert.deepEqual(
+      [back.width, back.height],
+      [upright.width, upright.height],
+      "upright again once the page is turned back",
+    );
   });
 
   it("claude.ai pane mounts beside the PDF, fills a chat box, and unmounts cleanly", async function () {
