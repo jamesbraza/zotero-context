@@ -231,7 +231,7 @@ describe("adapter smoke (live reader)", function () {
   });
 
   it("area captures keep the PDF's own colors under a dark theme", async function () {
-    this.timeout(2 * CONVERGE_MS + 5_000);
+    this.timeout(3 * CONVERGE_MS + 5_000);
     // Strings and plain data only, so no cloning into the reader is needed
     const internal = (
       reader as unknown as {
@@ -265,6 +265,9 @@ describe("adapter smoke (live reader)", function () {
       return png ? brightness(png) : null;
     };
 
+    // The original theme may itself be dark, so compare with it afterwards
+    const before = await until(displayed, CONVERGE_MS);
+    assert.isNumber(before, "the page is drawn");
     const original = internal._state.colorScheme;
     try {
       internal.setColorScheme("dark");
@@ -299,16 +302,20 @@ describe("adapter smoke (live reader)", function () {
       const maxBytes = Math.floor(dataUrlBytes(full) / 4);
       const capped = await capturePageRegion(reader, 0, region, maxBytes);
       assert.match(capped ?? "", /^data:image\/png/);
-      assert.isBelow(dataUrlBytes(capped!), dataUrlBytes(full));
+      assert.isAtMost(dataUrlBytes(capped!), maxBytes);
       assert.isAbove(await brightness(capped!), 128, "still light when scaled");
+      assert.isNull(
+        await capturePageRegion(reader, 0, region, 1),
+        "no image rather than one over the limit",
+      );
     } finally {
       internal.setColorScheme(original);
     }
-    const light = await until(async () => {
+    const restored = await until(async () => {
       const value = await displayed();
-      return value !== null && value > 250;
+      return value !== null && Math.abs(value - before!) < 1;
     }, CONVERGE_MS);
-    assert.isTrue(light, "the reader is light again");
+    assert.isTrue(restored, "the reader has its original theme again");
   });
 
   it("area captures are turned the way the reader shows the page", async function () {

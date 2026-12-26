@@ -547,12 +547,15 @@ export function pdfRectToClientRect(
   }
 }
 
+/** How many times to try shrinking an image that is over the size limit. */
+const MAX_SHRINKS = 5;
+
 /**
  * Render a page region (PDF units) to a PNG data URL in the PDF's own colors.
  * The reader draws its color theme (e.g. dark) into the page canvas, so this
  * renders the region again offscreen, without the theme. If that fails, it
  * crops the page canvas, theme and all. A PNG over maxBytes is scaled down
- * once.
+ * to fit, or null if it can't be.
  */
 export async function capturePageRegion(
   reader: ReaderInstance,
@@ -570,11 +573,21 @@ export async function capturePageRegion(
   }
   const doc = getReaderDocument(reader);
   if (!png || !doc) return null;
-  const bytes = dataUrlBytes(png);
-  if (bytes <= maxBytes) return png;
   try {
-    // Area scales with the square of the linear scale; undershoot a bit
-    return await scaleImage(doc, png, Math.sqrt(maxBytes / bytes) * 0.95);
+    let fitted = png;
+    let scale = 1;
+    for (let shrinks = 0; ; shrinks++) {
+      const bytes = dataUrlBytes(fitted);
+      if (bytes <= maxBytes) return fitted;
+      if (shrinks === MAX_SHRINKS) {
+        throw new Error(`image still ${bytes} bytes, over ${maxBytes}`);
+      }
+      // Area scales with the square of the linear scale; undershoot a bit.
+      // Only an estimate: smoothing can make flat colors compress worse.
+      scale *= Math.sqrt(maxBytes / bytes) * 0.95;
+      // From the original each time, so blur doesn't build up
+      fitted = await scaleImage(doc, png, scale);
+    }
   } catch (e) {
     logError("capturePageRegion", e);
     return null;
