@@ -29,11 +29,12 @@ import {
   joinTargetRange,
   type SnapTarget,
 } from "../core/targets";
+import type { Rect } from "../core/sdt-layout";
 import { deliverGrab } from "./deliver-clipboard";
 import {
   getPaperRef,
-  prefetchOutline,
-  resolveSection,
+  locateGrab,
+  prefetchLocators,
   trail,
   type PaperRef,
 } from "./grab-session";
@@ -120,7 +121,7 @@ function getState(reader: ReaderInstance): GrabState {
  * page ±1 are precomputed so the first hover glows without delay.
  */
 function warmReader(reader: ReaderInstance) {
-  prefetchOutline(reader);
+  void prefetchLocators(reader);
   void warmSegments(reader, {
     onReady: () => {
       const visible = getVisiblePageIndex(reader);
@@ -215,9 +216,9 @@ function activate(reader: ReaderInstance, state: GrabState) {
   activeReaders.add(reader);
   state.teardown.push(() => activeReaders.delete(reader));
 
-  // Warm caches so grab-time work is instant (section resolution must never
+  // Warm caches so grab-time work is instant (locating a grab must never
   // delay delivery — spec: grab-provenance)
-  prefetchOutline(reader);
+  void prefetchLocators(reader);
   void getSegmentsCached(reader)
     .then((segments) => {
       if (!state.active) return;
@@ -653,7 +654,9 @@ async function handleTextClick(
   // hitTestTarget result on this same targets array
   const first = targets[lo]!;
   const pageIndex = first.pageIndex;
-  const topY = first.rects[0]?.[3] ?? null;
+  const line = first.rects[0];
+  // Only the section: a quoted caption already names its figure
+  const section = line && (await locateGrab(reader, pageIndex, line)).section;
   const { grab, isFirstForPaper } = trail.append({
     ts: Date.now(),
     kind: "text",
@@ -662,7 +665,7 @@ async function handleTextClick(
       paperId: paper.paperId,
       pageIndex,
       pageLabel: getPageLabel(reader, pageIndex),
-      section: await resolveSection(reader, pageIndex, topY),
+      section,
     },
   });
   await deliverGrab(doc, grab, isFirstForPaper, paper.info);
@@ -742,22 +745,20 @@ async function handleAreaClick(
     rect.top + rect.height,
   );
 
+  const region: Rect | null = pdfA &&
+    pdfB && [
+      Math.min(pdfA.x, pdfB.x),
+      Math.min(pdfA.y, pdfB.y),
+      Math.max(pdfA.x, pdfB.x),
+      Math.max(pdfA.y, pdfB.y),
+    ];
+
   // Resolve everything that can bail BEFORE appending to the trail
   const png =
-    pdfA && pdfB && Math.min(rect.width, rect.height) >= MIN_REGION_PX
-      ? await capturePageRegion(
-          reader,
-          pageIndex,
-          [
-            Math.min(pdfA.x, pdfB.x),
-            Math.min(pdfA.y, pdfB.y),
-            Math.max(pdfA.x, pdfB.x),
-            Math.max(pdfA.y, pdfB.y),
-          ],
-          MAX_IMAGE_BYTES,
-        )
+    region && Math.min(rect.width, rect.height) >= MIN_REGION_PX
+      ? await capturePageRegion(reader, pageIndex, region, MAX_IMAGE_BYTES)
       : null;
-  if (!pdfA || !pdfB || !png) {
+  if (!region || !png) {
     notify("Grab failed: could not render region", false);
     return;
   }
@@ -773,7 +774,7 @@ async function handleAreaClick(
       paperId: paper.paperId,
       pageIndex,
       pageLabel: getPageLabel(reader, pageIndex),
-      section: await resolveSection(reader, pageIndex, pdfA.y),
+      ...(await locateGrab(reader, pageIndex, region)),
     },
   });
   await deliverGrab(doc, grab, isFirstForPaper, paper.info);
@@ -781,11 +782,6 @@ async function handleAreaClick(
   // space through a freshly-resolved page element; skip when unmounted
   const flashPageEl = getPageEl(reader, pageIndex);
   if (!flashPageEl) return;
-  const client = pdfRectToClientRect(reader, flashPageEl, pageIndex, [
-    pdfA.x,
-    pdfA.y,
-    pdfB.x,
-    pdfB.y,
-  ]);
+  const client = pdfRectToClientRect(reader, flashPageEl, pageIndex, region);
   if (client) flashRects(doc, [client]);
 }

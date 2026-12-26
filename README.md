@@ -35,9 +35,9 @@ in the reader toolbar (or press `Ctrl+Alt+G`), and the cursor becomes a crosshai
   to copy that region as an image. `Esc` cancels a pending corner.
   The image keeps the PDF's original colors, even if you read in dark mode.
 - **Provenance on every grab**: the first grab from a paper carries its full citation;
-  later grabs carry a compact locator
-  (section names come from the PDF outline, embedded or Zotero-generated,
-  with page-only fallback).
+  later grabs carry a compact locator with the section and page.
+  Grabs of a figure or table also carry its number,
+  even if the caption is outside the grabbed area.
   A first and a second text grab paste as:
 
   ```text

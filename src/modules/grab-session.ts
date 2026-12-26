@@ -1,6 +1,19 @@
 import { GrabTrail } from "../core/trail";
 import { sectionLabelFromTitle, type PaperInfo } from "../core/provenance";
-import { getOutlineEntries, type OutlineEntry } from "../adapter/reader";
+import {
+  figureLabel,
+  isPaperTitle,
+  sectionAt,
+  type DocumentLayout,
+  type Rect,
+} from "../core/sdt-layout";
+import type { GrabSource } from "../core/types";
+import {
+  getLayout,
+  getOutlineEntries,
+  waitForViewInitialized,
+  type OutlineEntry,
+} from "../adapter/reader";
 import { withTimeout } from "../utils/timeout";
 
 type ReaderInstance = _ZoteroTypes.ReaderInstance;
@@ -28,47 +41,95 @@ export interface PaperRef {
   info: PaperInfo;
 }
 
-const outlineCache = new WeakMap<object, Promise<OutlineEntry[] | null>>();
-
-/** Start outline resolution in the background (e.g. on grab-mode
- * activation), so grab-time section lookups are answered from cache. A null
- * result is uncached — it can mean "reader still initializing" as well as
- * "no outline" — so the next grab retries instead of losing section
- * resolution for the session. */
-export function prefetchOutline(reader: ReaderInstance): void {
-  if (!outlineCache.has(reader)) {
-    const p = getOutlineEntries(reader).then((entries) => {
-      if (!entries) outlineCache.delete(reader);
-      return entries;
-    });
-    outlineCache.set(reader, p);
-  }
+/** A cache of one load per reader. A null result is uncached — it can mean
+ * "reader still initializing" as well as "not available" — so the next call
+ * retries instead of losing it for the session. */
+function perReader<T>(load: (reader: ReaderInstance) => Promise<T | null>) {
+  const cache = new WeakMap<object, Promise<T | null>>();
+  return (reader: ReaderInstance): Promise<T | null> => {
+    let p = cache.get(reader);
+    if (!p) {
+      p = load(reader).then((value) => {
+        if (!value) cache.delete(reader);
+        return value;
+      });
+      cache.set(reader, p);
+    }
+    return p;
+  };
 }
 
-/** Grab delivery must never wait on outline work longer than this. */
-const SECTION_RESOLVE_TIMEOUT_MS = 250;
+function paperTitle(reader: ReaderInstance): string {
+  const attachment = reader.itemID && Zotero.Items.get(reader.itemID);
+  return attachment
+    ? fieldText(attachment.parentItem ?? attachment, "title")
+    : "";
+}
+
+const layoutFor = perReader((reader) => getLayout(reader, paperTitle(reader)));
+const outlineFor = perReader(async (reader) => {
+  const entries = await getOutlineEntries(reader);
+  const title = paperTitle(reader);
+  return entries?.filter((e) => !isPaperTitle(e.title, title)) ?? null;
+});
+
+/** The layout when it can name sections, else the outline to use instead. */
+async function loadLocators(reader: ReaderInstance): Promise<{
+  layout: DocumentLayout | null;
+  outline: OutlineEntry[] | null;
+}> {
+  const layout = await layoutFor(reader);
+  // Building an outline takes seconds, so only when the layout has none
+  const outline = layout?.sections.length ? null : await outlineFor(reader);
+  return { layout, outline };
+}
+
+/** Load what locates a grab in the background, so grabs are answered from
+ * cache. Waits for the view: before that there is nothing to load. */
+export async function prefetchLocators(reader: ReaderInstance): Promise<void> {
+  if (await waitForViewInitialized(reader)) await loadLocators(reader);
+}
+
+/** Grab delivery must never wait on locator work longer than this. */
+const LOCATE_TIMEOUT_MS = 250;
 
 /**
- * Resolve the outline section containing a grab: the last section starting
- * before the grab position. On the grab's own page, a section counts only if
- * its heading sits at or above the grab's top edge (PDF y is bottom-left
- * origin: larger y = higher on the page), so multiple sections starting on
- * one page disambiguate correctly. Returns undefined when the PDF has no usable outline OR when
- * resolution is slow (grab delivery is never blocked on outline work —
- * spec: grab-provenance), so locators degrade to page-only.
+ * The section a grab falls in and the figure or table it shows, each
+ * undefined when unknown. Uses the document's structured text, whose blocks
+ * are in reading order; without it, only the section is looked up, in the PDF
+ * outline. When loading is slow, both are left out rather than delaying the
+ * grab (spec: grab-provenance), so locators degrade to page-only.
  */
-export async function resolveSection(
+export async function locateGrab(
   reader: ReaderInstance,
   pageIndex: number,
-  pdfTopY?: number | null,
-): Promise<string | undefined> {
-  prefetchOutline(reader);
-  // Guaranteed present: prefetchOutline populates the cache above
-  const entries = await withTimeout(
-    outlineCache.get(reader)!,
-    SECTION_RESOLVE_TIMEOUT_MS,
-  );
-  if (!entries) return undefined;
+  region: Rect,
+): Promise<Pick<GrabSource, "section" | "figure">> {
+  const loaded = await withTimeout(loadLocators(reader), LOCATE_TIMEOUT_MS);
+  // Only the outline may be what's slow: figures need just the layout
+  const layout = loaded
+    ? loaded.layout
+    : await withTimeout(layoutFor(reader), 0);
+  const title = layout?.sections.length
+    ? sectionAt(layout, pageIndex, region)
+    : loaded?.outline && sectionFromOutline(loaded.outline, pageIndex, region);
+  return {
+    section: title ? sectionLabelFromTitle(title) : undefined,
+    figure: layout ? figureLabel(layout, pageIndex, region) : undefined,
+  };
+}
+
+/**
+ * Fallback section lookup by height on the page: the last section starting
+ * before the grab. On the grab's own page, a section counts only if its
+ * heading sits at or above the grab's top edge (PDF y is bottom-left origin:
+ * larger y = higher on the page). Unaware of columns.
+ */
+function sectionFromOutline(
+  entries: readonly OutlineEntry[],
+  pageIndex: number,
+  region: Rect,
+): string | undefined {
   // The scan below assumes cross-page reading order, which outline traversal
   // order follows in practice but does not guarantee; the stable page sort
   // enforces it while keeping same-page entries in document order
@@ -78,16 +139,15 @@ export async function resolveSection(
     if (entry.pageIndex > pageIndex) break;
     if (
       entry.pageIndex === pageIndex &&
-      typeof pdfTopY === "number" &&
       entry.y !== null &&
-      entry.y < pdfTopY
+      entry.y < region[3]
     ) {
       // Section heading starts below the grab on the same page
       continue;
     }
     best = entry;
   }
-  return best ? sectionLabelFromTitle(best.title) : undefined;
+  return best?.title;
 }
 
 /**

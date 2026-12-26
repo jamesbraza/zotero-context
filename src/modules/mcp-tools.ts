@@ -112,6 +112,7 @@ function listEntry(deps: McpDeps, grab: Grab) {
     paper_id: grab.source.paperId,
     page: grab.source.pageLabel,
     section: grab.source.section,
+    figure: grab.source.figure,
   };
   if (grab.kind === "text") return { ...base, text: grab.text };
   const info = deps.paperInfos.get(grab.source.paperId);
@@ -153,9 +154,9 @@ const LIST_GRABS_CONFIG = {
   description:
     "List the session's grab trail from the user's Zotero reader: " +
     "passages and figure regions the user marked while reading, in " +
-    "capture order with provenance (paper, page, section). Text grabs " +
-    "are returned inline; image grabs are stubs — fetch their pixels " +
-    "with get_grab. Returns a watermark: pass it back as `since` next " +
+    "capture order with provenance (paper, page, section, and the figure " +
+    "or table shown). Text grabs are returned inline; image grabs are " +
+    "stubs — fetch their pixels with get_grab. Returns a watermark: pass it back as `since` next " +
     "call to receive only newer grabs.",
   inputSchema: {
     paper_id: z.string().optional().describe("Only grabs from this paper"),

@@ -104,8 +104,10 @@
 - [x] 10.6 Area grabs via the reader's offscreen `renderRegionCrops` (sharp at any zoom, original
       PDF colors under any reader theme; canvas crop as fallback)
 - [ ] 10.7 One-click figure/table/equation grabs from structured-text blocks with their captions
+      (figure and table numbers on two-click grabs are done: `src/core/sdt-layout.ts`)
       (respect `flowClass`: the layout model can misclassify front matter)
-- [ ] 10.8 Section locators from the structured-text outline (block refs) via `sourceToSDTPosition`
+- [x] 10.8 Section locators from the structured-text outline (block refs), matched by block area
+      (`src/core/sdt-layout.ts`); height on the page alone misplaced grabs in two-column papers
 - [ ] 10.9 Paper-intro citation via `Zotero.QuickCopy` (the user's citation style)
 - [ ] 10.10 MCP `get_paper_text` over `Zotero.SDT` (trail-scoped, sectioned by the outline)
 - [ ] 10.11 Structured-text behavior on scanned/OCR PDFs and large documents

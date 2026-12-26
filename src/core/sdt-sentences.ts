@@ -26,20 +26,32 @@ interface SDTRange {
 }
 
 /** The subset of the SDT node schema this module reads. */
-interface SDTNode {
+export interface SDTNode {
   type?: string;
   text?: string;
   content?: SDTNode[];
   flowClass?: "auxiliary" | "excluded";
   previousPart?: RefPath;
   nextPart?: RefPath;
-  /** PDF text nodes carry a text map: a JSON array of glyph runs. */
-  anchor?: { textMap?: string };
+  anchor?: {
+    /** PDF text nodes carry a text map: a JSON array of glyph runs. */
+    textMap?: string;
+    /** PDF blocks carry their area per page: [pageIndex, x0, y0, x1, y1]. */
+    pageRects?: [number, number, number, number, number][];
+  };
   style?: { sup?: boolean };
+}
+
+export interface SDTOutlineItem {
+  title?: string;
+  /** The heading's block. */
+  ref?: RefPath;
+  children?: SDTOutlineItem[];
 }
 
 export interface SDTStructure {
   content: SDTNode[];
+  catalog?: { outline?: SDTOutlineItem[] };
   metadata?: { source?: { properties?: Record<string, unknown> } };
 }
 

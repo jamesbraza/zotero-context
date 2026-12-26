@@ -18,9 +18,11 @@ export function sectionLabelFromTitle(title: string): string {
   return clean.length > 32 ? `${clean.slice(0, 31).trimEnd()}…` : clean;
 }
 
-/** Compact locator: "§4.3.2, p. 16" | "p. 16" | "" (see spec: grab-provenance). */
+/** Compact locator: "Figure 2, §4.3.2, p. 16" | "§4.3.2, p. 16" | "p. 16" | ""
+ * (see spec: grab-provenance). */
 export function formatLocator(source: GrabSource): string {
   const parts: string[] = [];
+  if (source.figure) parts.push(source.figure);
   if (source.section) parts.push(`§${source.section}`);
   if (source.pageLabel) parts.push(`p. ${source.pageLabel}`);
   return parts.join(", ");

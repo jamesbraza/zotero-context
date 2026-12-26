@@ -103,7 +103,7 @@ Append-only in-memory session log: `{ ts, kind: text|image, payload, source: { i
 
 ### D5: Provenance from Zotero metadata + PDF outline
 
-First grab per paper per session: full citation via Zotero's citeproc/QuickCopy plus page. Subsequent: `§<outline section>, p. <pageLabel>`. Section resolved by mapping grab position into pdf.js `getOutline()` destinations (adapter); when the PDF has no outline or resolution fails, degrade to page-only — never block a grab on missing structure. Headers are plain markdown for chat-target portability.
+First grab per paper per session: full citation via Zotero's citeproc/QuickCopy plus page. Subsequent: `§<outline section>, p. <pageLabel>`. Section resolved from structured text: the grab's block, then the last outline heading at or before it in reading order, which holds up across columns. Fallback: mapping grab height into the PDF outline (adapter), which Zotero can take seconds to generate. Image grabs also get their figure or table number: numbered captions are assigned to figures across the whole page, since distance alone can't tell whether a caption between two figures belongs to the upper or lower one. When the PDF has no outline or resolution fails, degrade to page-only — never block a grab on missing structure. Headers are plain markdown for chat-target portability.
 
 ### D6: Clipboard delivery with a floor and an experiment
 
