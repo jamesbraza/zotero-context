@@ -69,6 +69,25 @@ export async function scaleImage(
   return canvas.toDataURL("image/png");
 }
 
+/** Return a PNG data URL of the image turned clockwise by a multiple of 90
+ * degrees. */
+export async function rotateImage(
+  doc: Document,
+  pngDataUrl: string,
+  degrees: number,
+): Promise<string> {
+  const img = await loadImage(doc, pngDataUrl);
+  const sideways = degrees % 180 !== 0;
+  const canvas = doc.createElement("canvas");
+  canvas.width = sideways ? img.height : img.width;
+  canvas.height = sideways ? img.width : img.height;
+  const ctx = canvas.getContext("2d") as unknown as CanvasRenderingContext2D;
+  ctx.translate(canvas.width / 2, canvas.height / 2);
+  ctx.rotate((degrees * Math.PI) / 180);
+  ctx.drawImage(img, -img.width / 2, -img.height / 2);
+  return canvas.toDataURL("image/png");
+}
+
 /** Word-wrap into at most STRIP_MAX_LINES lines; ellipsize the last one. */
 export function wrapToWidth(
   ctx: CanvasRenderingContext2D,

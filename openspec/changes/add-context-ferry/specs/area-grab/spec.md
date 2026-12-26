@@ -30,6 +30,11 @@ The captured region SHALL be rendered to a PNG image in the PDF's original color
 - **WHEN** the reader shows a white-paged PDF in a dark theme and the user captures a figure
 - **THEN** the resulting PNG has the PDF's white background and original figure colors, and the reader stays dark
 
+#### Scenario: Rotated page
+
+- **WHEN** the page is rotated, either in the PDF file (Edit → Rotate Page Right) or only on screen (`Shift+R`), and the user captures a figure
+- **THEN** the resulting PNG is turned the same way as the page on screen
+
 #### Scenario: Offscreen rendering unavailable
 
 - **WHEN** the reader's offscreen renderer is missing or fails

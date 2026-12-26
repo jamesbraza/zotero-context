@@ -9,7 +9,7 @@
  * Access paths verified on Zotero 10.0.8 (spike S3, 2026-11-15 — see
  * openspec/changes/add-context-ferry/design.md).
  */
-import { scaleImage } from "../core/image";
+import { rotateImage, scaleImage } from "../core/image";
 import { buildLayout, type DocumentLayout } from "../core/sdt-layout";
 import { sdtSentenceRanges, type SDTStructure } from "../core/sdt-sentences";
 import { logError } from "../utils/log";
@@ -547,12 +547,15 @@ export function pdfRectToClientRect(
   }
 }
 
+/** How many times to try shrinking an image that is over the size limit. */
+const MAX_SHRINKS = 5;
+
 /**
  * Render a page region (PDF units) to a PNG data URL in the PDF's own colors.
  * The reader draws its color theme (e.g. dark) into the page canvas, so this
  * renders the region again offscreen, without the theme. If that fails, it
  * crops the page canvas, theme and all. A PNG over maxBytes is scaled down
- * once.
+ * to fit, or null if it can't be.
  */
 export async function capturePageRegion(
   reader: ReaderInstance,
@@ -570,19 +573,33 @@ export async function capturePageRegion(
   }
   const doc = getReaderDocument(reader);
   if (!png || !doc) return null;
-  const bytes = dataUrlBytes(png);
-  if (bytes <= maxBytes) return png;
   try {
-    // Area scales with the square of the linear scale; undershoot a bit
-    return await scaleImage(doc, png, Math.sqrt(maxBytes / bytes) * 0.95);
+    let fitted = png;
+    let scale = 1;
+    for (let shrinks = 0; ; shrinks++) {
+      const bytes = dataUrlBytes(fitted);
+      if (bytes <= maxBytes) return fitted;
+      if (shrinks === MAX_SHRINKS) {
+        throw new Error(`image still ${bytes} bytes, over ${maxBytes}`);
+      }
+      // Area scales with the square of the linear scale; undershoot a bit.
+      // Only an estimate: smoothing can make flat colors compress worse.
+      scale *= Math.sqrt(maxBytes / bytes) * 0.95;
+      // From the original each time, so blur doesn't build up
+      fitted = await scaleImage(doc, png, scale);
+    }
   } catch (e) {
     logError("capturePageRegion", e);
     return null;
   }
 }
 
-/** Render a page region through the reader's offscreen renderer, which skips
- * the color theme; null when it is missing or fails. */
+/**
+ * Render a page region through the reader's offscreen renderer, which skips
+ * the color theme; null when it is missing or fails. The renderer applies the
+ * rotation saved in the PDF (Zotero's Edit → Rotate Page Left/Right), but not
+ * pdf.js's view-only one (Shift+R), so that is added here.
+ */
 async function renderPageRegion(
   reader: ReaderInstance,
   pageIndex: number,
@@ -599,7 +616,13 @@ async function renderPageRegion(
       ),
     );
     const png: unknown = crops?.[0];
-    return typeof png === "string" && png ? png : null;
+    if (typeof png !== "string" || !png) return null;
+    const win = view._iframeWindow;
+    const app = (win.wrappedJSObject ?? win).PDFViewerApplication;
+    const degrees: unknown = app?.pdfViewer?.pagesRotation;
+    return typeof degrees === "number" && degrees !== 0
+      ? await rotateImage(win.document, png, degrees)
+      : png;
   } catch (e) {
     logError(`renderPageRegion(p${pageIndex})`, e);
     return null;
