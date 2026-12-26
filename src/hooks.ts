@@ -13,7 +13,6 @@ import {
 import { closeAllPanes } from "./modules/chat-pane";
 import { registerChatStart } from "./modules/chat-start";
 import { registerPrefsPane } from "./modules/preferences";
-import { createZToolkit } from "./utils/ztoolkit";
 
 async function onStartup() {
   await Promise.all([
@@ -44,9 +43,6 @@ async function onStartup() {
 }
 
 function onMainWindowLoad(win: _ZoteroTypes.MainWindow): void {
-  // Create ztoolkit for every window
-  addon.data.ztoolkit = createZToolkit();
-
   // MozXULElement is typed `any` in zotero-types' MainWindow
   // (https://github.com/windingwind/zotero-types/issues/94)
   const mozXULElement = win.MozXULElement as {
@@ -57,10 +53,11 @@ function onMainWindowLoad(win: _ZoteroTypes.MainWindow): void {
   );
 }
 
-function onMainWindowUnload(_win: Window): void {
-  deactivateAllGrabModes();
-  closeAllPanes();
-  ztoolkit.unregisterAll();
+function onMainWindowUnload(win: Window): void {
+  // Only this window's: others may still be open (Zotero 11). Hotkeys belong to
+  // the plugin's one toolkit, which drops a closed window's listeners itself
+  deactivateAllGrabModes(win);
+  closeAllPanes(win);
 }
 
 function onShutdown(): void {

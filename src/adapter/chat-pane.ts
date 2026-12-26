@@ -223,8 +223,14 @@ export function unmountPane(reader: ReaderInstance): void {
   }
 }
 
-export function unmountAllPanes(): void {
-  for (const reader of [...panes.keys()]) unmountPane(reader);
+/** The window a pane was mounted in, even once its tab has closed or moved. */
+export function paneWindow(pane: ChatPane): Window | null {
+  return pane.container.ownerDocument?.defaultView ?? null;
+}
+
+/** The mounted panes, or just those in one window. */
+export function getPanes(win?: Window): ChatPane[] {
+  return [...panes.values()].filter((pane) => !win || paneWindow(pane) === win);
 }
 
 export function setPaneTitle(pane: ChatPane, text: string): void {

@@ -122,6 +122,11 @@
 - [ ] 10.15 Resume commands for harnesses that look sessions up per working directory (Gemini,
       Qwen, Pi, Codex) may need a `cd` into the original folder; `claude --resume <id>` was
       verified folder-independent. Revisit if users hit it
+- [ ] 10.16 Keep the claude.ai pane when its reader tab moves to another window (Zotero 11): today
+      the pane closes and text typed but not sent is deleted, because `ReaderTab.moveToWindow` swaps
+      only the PDF's browser into a new tab and closes the old one. Either reopen the pane there at
+      the same URL (unsent text is still deleted), or move the live page with `swapFrameLoaders` as
+      Zotero does
 
 ## 11. Manual checks on Zotero 10 (to test)
 

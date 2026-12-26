@@ -155,16 +155,17 @@ function handlerScope(): Record<string, unknown> {
 /**
  * Load the SDK-bearing handler bundle on demand — zod + MCP SDK are the
  * bulk of the plugin's script payload, and MCP-off users (the default)
- * never parse them. loadSubScript runs the bundle in this same plugin
+ * never parse them. The subscript loader runs the bundle in this same plugin
  * sandbox, where it publishes `addon.data.mcpHandler`; loading is
  * effectively once (the publish is idempotent and checked first).
  */
 function ensureHandler(): McpRequestHandler | null {
   if (!addon.data.mcpHandler) {
     try {
-      Services.scriptloader.loadSubScript(
+      // allowUnsafeURL: see addon/bootstrap.js
+      Services.scriptloader.loadSubScriptWithOptions(
         `${rootURI}content/scripts/${addon.data.config.addonRef}-mcp.js`,
-        handlerScope(),
+        { target: handlerScope(), allowUnsafeURL: true },
       );
     } catch (e) {
       logError("mcp handler load", e);

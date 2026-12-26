@@ -84,10 +84,24 @@ and dump internals findings to JSON are a useful pattern for diagnosing reader-i
 issues, but are kept out of version control).
 That Zotero runs headless (`MOZ_HEADLESS=1`), so it doesn't take focus from what you're typing;
 `npm run test:gui` runs the same tests with the Zotero window shown.
+
+CI tests the oldest supported Zotero, the latest release, and (non-blocking) the beta.
+To test against a Zotero other than the one in `.env`,
+unpack it and point `ZOTERO_PLUGIN_ZOTERO_BIN_PATH` at its binary:
+
+```shell
+VERSION=10.0
+mkdir -p ~/.local/opt/zotero-$VERSION && cd ~/.local/opt/zotero-$VERSION
+wget -O- "https://download.zotero.org/client/release/$VERSION/Zotero-${VERSION}_linux-x86_64.tar.xz" | tar -xJ
+cd -
+ZOTERO_PLUGIN_ZOTERO_BIN_PATH=~/.local/opt/zotero-$VERSION/Zotero_linux-x86_64/zotero npm test
+```
+
 Caveats:
 
+- Close your own Zotero first: when a run ends, scaffold force-kills every Zotero process.
 - Run one test invocation at a time;
-  concurrent runs contend over the shared test profile and hang.
+  concurrent runs contend over the shared test profile, and the first to finish kills the other.
 - A run takes minutes (it boots Zotero); killed runs can orphan `zotero-bin` processes
   that later runs then trip over.
 - The generated `typings/i10n.d.ts` is rewritten by builds;

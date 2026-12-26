@@ -27,9 +27,14 @@ async function startup({ id, version, resourceURI, rootURI }, reason) {
   const ctx = { rootURI };
   ctx._globalThis = ctx;
 
-  Services.scriptloader.loadSubScript(
+  // Firefox 153 ESR (Zotero 11) refuses scripts from an XPI without
+  // allowUnsafeURL: https://bugzilla.mozilla.org/show_bug.cgi?id=1974213
+  // Zotero 11 turns that check off for now, but plans to stop:
+  // https://github.com/zotero/zotero/blob/11.0/app/assets/prefs.js#L57-L60
+  // Zotero 10's Firefox predates the option and ignores it.
+  Services.scriptloader.loadSubScriptWithOptions(
     `${rootURI}/content/scripts/__addonRef__.js`,
-    ctx,
+    { target: ctx, allowUnsafeURL: true },
   );
   await Zotero.__addonInstance__.hooks.onStartup();
 }

@@ -38,18 +38,18 @@
     "@modelcontextprotocol/sdk": "^1.32.2",
     "sentencex-ts": "^0.1.13-ts",
     "zod": "^4.6.7",
-    "zotero-plugin-toolkit": "^6.0.0"
+    "zotero-plugin-toolkit": "^7.0.0"
   },
   "devDependencies": {
     "@types/chai": "^5.2.3",
     "@types/mocha": "^10.0.10",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "@zotero-plugin/eslint-config": "^0.6.10",
     "chai": "^6.3.0",
-    "eslint": "^10.16.0",
+    "eslint": "^10.17.0",
     "knip": "^6.49.0",
     "mocha": "^12.0.3",
-    "prettier": "^3.10.1",
+    "prettier": "^3.10.3",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.74.0",
     "zotero-plugin-scaffold": "^0.9.4",

@@ -13,6 +13,7 @@ import {
   clearReaderSelection,
   clientToPdfPoint,
   cropPageRegion,
+  focusedReader,
   getOpenReaders,
   getPageAt,
   getPageLabel,
@@ -20,6 +21,7 @@ import {
   getReaderDocument,
   getVisiblePageIndex,
   pdfRectToClientRect,
+  readerWindow,
   segmentsUnavailable,
 } from "../adapter/reader";
 import {
@@ -152,9 +154,7 @@ export function registerGrabMode() {
 
   // Toggle hotkey for the focused reader tab (hold-semantics pref is backlog)
   registerChord("g", () => {
-    const reader = Zotero.Reader.getByTabID(
-      ztoolkit.getGlobal("Zotero_Tabs").selectedID,
-    );
+    const reader = focusedReader();
     if (reader) toggleGrabMode(reader);
   });
 
@@ -165,11 +165,12 @@ export function registerGrabMode() {
   }
 }
 
-/** Deactivate grab mode everywhere — called on plugin shutdown so no capture
- * listeners survive on reader documents (they'd otherwise swallow clicks
- * until the tab closes). */
-export function deactivateAllGrabModes() {
+/** Deactivate grab mode everywhere, or just in one window — called on plugin
+ * shutdown so no capture listeners survive on reader documents (they'd
+ * otherwise swallow clicks until the tab closes). */
+export function deactivateAllGrabModes(win?: Window) {
   for (const reader of [...activeReaders]) {
+    if (win && readerWindow(reader) !== win) continue;
     const state = states.get(reader);
     if (state?.active) {
       deactivate(reader, state);
