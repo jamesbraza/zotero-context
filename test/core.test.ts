@@ -444,7 +444,109 @@ const FIGURE_CASES: {
     expected: "Table 1",
   },
   {
-    name: "table between two table captions is ambiguous",
+    name: "an image further from the caption than another doesn't share it",
+    blocks: [
+      placed("image", [50, 540, 280, 700]),
+      placed("image", [50, 505, 280, 520]),
+      placed("caption", [50, 485, 280, 500], "Figure 1. Lower"),
+    ],
+    grab: [50, 540, 280, 700],
+    expected: undefined,
+  },
+  {
+    name: "stacked figures with captions above them",
+    blocks: [
+      placed("caption", [50, 710, 280, 725], "Figure 1. Top"),
+      placed("image", [50, 500, 280, 700]),
+      placed("caption", [50, 475, 280, 490], "Figure 2. Bottom"),
+      placed("image", [50, 300, 280, 465]),
+    ],
+    grab: [50, 500, 280, 700],
+    expected: "Figure 1",
+  },
+  {
+    name: "stacked tables with captions above them",
+    blocks: [
+      placed("caption", [50, 710, 280, 725], "Table 1. Top"),
+      placed("table", [50, 500, 280, 700]),
+      placed("caption", [50, 475, 280, 490], "Table 2. Bottom"),
+      placed("table", [50, 300, 280, 465]),
+    ],
+    grab: [50, 500, 280, 700],
+    expected: "Table 1",
+  },
+  {
+    name: "padding that reaches a neighbor's caption changes nothing",
+    blocks: [
+      placed("image", [50, 500, 280, 700]),
+      placed("caption", [50, 470, 280, 490], "Figure 3. Left"),
+      placed("image", [300, 520, 540, 700]),
+      placed("caption", [300, 495, 540, 515], "Figure 4. Right"),
+    ],
+    grab: [30, 480, 300, 720],
+    expected: "Figure 3",
+  },
+  {
+    name: "loose grab over the previous figure's caption",
+    blocks: [
+      placed("image", [50, 500, 280, 700]),
+      placed("caption", [50, 480, 280, 495], "Figure 5. Top"),
+      placed("image", [50, 300, 280, 475]),
+      placed("caption", [50, 270, 280, 285], "Figure 6. Bottom"),
+    ],
+    grab: [45, 295, 285, 490],
+    expected: "Figure 6",
+  },
+  {
+    name: "uncaptioned image doesn't take a table's number",
+    blocks: [
+      placed("image", [50, 500, 280, 700]),
+      placed("caption", [50, 470, 280, 490], "Table 1. Scores"),
+      placed("table", [50, 300, 280, 465]),
+    ],
+    grab: [50, 500, 280, 700],
+    expected: undefined,
+  },
+  {
+    name: "table that Zotero took for an image",
+    blocks: [
+      placed("caption", [50, 710, 280, 725], "Table 2. Costs"),
+      placed("image", [50, 500, 280, 700]),
+    ],
+    grab: [50, 500, 280, 700],
+    expected: "Table 2",
+  },
+  {
+    name: "grab of just a caption",
+    blocks: [
+      placed("image", [50, 500, 280, 700]),
+      placed("caption", [50, 470, 280, 490], "Figure 1. Setup"),
+    ],
+    grab: [45, 465, 285, 495],
+    expected: "Figure 1",
+  },
+  {
+    name: "loose grab of an ambiguous table covering both captions",
+    blocks: [
+      placed("caption", [50, 710, 280, 725], "Table 1. Scores"),
+      placed("table", [50, 500, 280, 700]),
+      placed("caption", [50, 475, 280, 490], "Table 2. Costs"),
+    ],
+    grab: [45, 470, 285, 730],
+    expected: undefined,
+  },
+  {
+    name: "ambiguous table grabbed with just one of the captions",
+    blocks: [
+      placed("caption", [50, 710, 280, 725], "Table 1. Scores"),
+      placed("table", [50, 500, 280, 700]),
+      placed("caption", [50, 475, 280, 490], "Table 2. Costs"),
+    ],
+    grab: [45, 495, 285, 730],
+    expected: "Table 1",
+  },
+  {
+    name: "table between two captions that no other table claims",
     blocks: [
       placed("caption", [50, 710, 280, 725], "Table 1. Scores"),
       placed("table", [50, 500, 280, 700]),

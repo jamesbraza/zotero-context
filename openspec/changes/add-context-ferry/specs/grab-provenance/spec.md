@@ -65,5 +65,5 @@ An image grab that shows a numbered figure, table, or algorithm SHALL name it fi
 
 #### Scenario: Ambiguous caption
 
-- **WHEN** a captured table has different table captions directly above and below it
+- **WHEN** a captured table has different table captions directly above and below it, and neither clearly belongs to another table
 - **THEN** the locator names no table

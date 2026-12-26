@@ -119,34 +119,136 @@ const gaps = (a: Rect, b: Rect) => ({
 
 /** Farthest a caption can be from its figure, in PDF units (2/3 inch). */
 const MAX_CAPTION_GAP = 48;
-/** Captions whose distances differ by less than this are a toss-up. */
-const TIE_MARGIN = 3;
+/** Figure blocks this close together count as panels of one figure. */
+const PANEL_GAP = 12;
 
-interface Candidate {
-  label: string;
-  gap: number;
-  side: "above" | "below" | "beside";
+/** A caption that could be a figure's, and where it is relative to it. */
+interface Link {
+  caption: LayoutBlock;
+  side: "above" | "below" | "left" | "right";
 }
 
-/** How a caption sits against a figure; null when too far or only diagonal. */
-function relate(figure: Rect, caption: LayoutBlock): Candidate | null {
-  const { dx, dy } = gaps(figure, caption.rect);
-  const gap = Math.max(dx, dy);
-  if (!caption.label || gap > MAX_CAPTION_GAP || (dx > 0 && dy > 0)) {
-    return null;
+/** Whether a figure and caption are of a kind: tables go with tables. */
+const matches = (figure: LayoutBlock, { caption }: Link) =>
+  (figure.type === "table") !== caption.label!.startsWith("Figure");
+
+/** Whether another figure separates a figure from a caption. */
+function isSeparated(
+  figure: LayoutBlock,
+  caption: LayoutBlock,
+  figures: readonly LayoutBlock[],
+  vertical: boolean,
+): boolean {
+  const [lo, hi] = vertical ? ([1, 3] as const) : ([0, 2] as const);
+  const [first, second] =
+    figure.rect[lo] < caption.rect[lo]
+      ? [figure.rect, caption.rect]
+      : [caption.rect, figure.rect];
+  return figures.some((other) => {
+    if (other === figure) return false;
+    const toFigure = gaps(other.rect, figure.rect);
+    const toCaption = gaps(other.rect, caption.rect);
+    const across = vertical ? "dx" : "dy";
+    return (
+      other.rect[lo] >= first[hi] &&
+      other.rect[hi] <= second[lo] &&
+      toFigure[across] === 0 &&
+      toCaption[across] === 0 &&
+      Math.max(toFigure.dx, toFigure.dy) > PANEL_GAP
+    );
+  });
+}
+
+/** How a caption could belong to a figure; null when it can't. */
+function link(
+  figure: LayoutBlock,
+  caption: LayoutBlock,
+  figures: readonly LayoutBlock[],
+): Link | null {
+  const { dx, dy } = gaps(figure.rect, caption.rect);
+  // Too far away, or only diagonal
+  if (Math.max(dx, dy) > MAX_CAPTION_GAP || (dx > 0 && dy > 0)) return null;
+  if (isSeparated(figure, caption, figures, dx === 0)) return null;
+  const isAfter = (lo: 0 | 1, hi: 2 | 3) =>
+    caption.rect[lo] + caption.rect[hi] > figure.rect[lo] + figure.rect[hi];
+  const side =
+    dx > 0
+      ? isAfter(0, 2)
+        ? "right"
+        : "left"
+      : isAfter(1, 3)
+        ? "above"
+        : "below";
+  return { caption, side };
+}
+
+/**
+ * Which caption belongs to which figure or table on a page. Distance alone
+ * can't tell: between two stacked figures, the caption belongs to the upper
+ * one in some papers and the lower one in others. So start from figures with
+ * one possible caption; each one settled rules its caption out for figures on
+ * the caption's other sides. Figures on the same side are panels sharing it.
+ * Figures left with several possible captions, or none, get no entry.
+ */
+function assignCaptions(
+  blocks: readonly LayoutBlock[],
+): Map<LayoutBlock, LayoutBlock> {
+  const figures = blocks.filter(
+    (b) => b.type === "image" || b.type === "table",
+  );
+  const captions = blocks.filter((b) => b.label);
+  const possible = new Map(
+    figures.map((f) => [
+      f,
+      captions.map((c) => link(f, c, figures)).filter((l) => l !== null),
+    ]),
+  );
+  // Zotero can take a table for an image and vice versa, so a caption of the
+  // other kind is possible too, but only if nothing of its own kind is near
+  const wanted = new Set(
+    [...possible].flatMap(([f, links]) =>
+      links.filter((l) => matches(f, l)).map((l) => l.caption),
+    ),
+  );
+  const open = new Map(
+    [...possible].map(([f, links]) => {
+      const matching = links.filter((l) => matches(f, l));
+      return [
+        f,
+        matching.length
+          ? matching
+          : links.filter((l) => !wanted.has(l.caption)),
+      ];
+    }),
+  );
+
+  const settled = new Map<LayoutBlock, Link>();
+  for (;;) {
+    const single: [LayoutBlock, Link][] = [];
+    for (const [figure, links] of open) {
+      if (settled.has(figure)) continue;
+      const left = links.filter(
+        (l) =>
+          ![...settled.values()].some(
+            (s) => s.caption === l.caption && s.side !== l.side,
+          ),
+      );
+      if (left.length === 1) single.push([figure, left[0]!]);
+    }
+    // Figure captions usually go below, which also decides between two
+    // figures that both have only the caption between them
+    const isUsual = (l: Link) =>
+      l.side === "below" && l.caption.label!.startsWith("Figure");
+    const next =
+      single.find(([, l]) => isUsual(l)) ??
+      single.find(
+        ([, l]) =>
+          !single.some(([, o]) => o.caption === l.caption && o.side !== l.side),
+      );
+    if (!next) break;
+    settled.set(...next);
   }
-  const figureMid = (figure[1] + figure[3]) / 2;
-  const captionMid = (caption.rect[1] + caption.rect[3]) / 2;
-  const side = dx > 0 ? "beside" : captionMid > figureMid ? "above" : "below";
-  return { label: caption.label, gap, side };
-}
-
-/** The nearest candidate's label, unless another label is just as near. */
-function nearest(candidates: readonly Candidate[]): string | undefined {
-  const [best, ...rest] = [...candidates].sort((a, b) => a.gap - b.gap);
-  if (!best) return undefined;
-  const rival = rest.find((c) => c.label !== best.label);
-  return rival && rival.gap - best.gap < TIE_MARGIN ? undefined : best.label;
+  return new Map([...settled].map(([figure, l]) => [figure, l.caption]));
 }
 
 /**
@@ -161,64 +263,29 @@ export function figureLabel(
   region: Rect,
 ): string | undefined {
   const blocks = layout.pages.get(pageIndex) ?? [];
+  const owned = assignCaptions(blocks);
+  const isShown = (b: LayoutBlock) =>
+    overlap(region, b.rect) > Math.min(area(region), area(b.rect)) / 2;
+  const shown = blocks.filter(
+    (b) => (b.type === "image" || b.type === "table") && isShown(b),
+  );
+  const join = (captions: LayoutBlock[]) =>
+    [...new Set(captions.map((c) => c.label))].join(", ") || undefined;
+
   const captions = blocks.filter((b) => b.label);
+  const ofShown = new Set(shown.map((f) => owned.get(f)));
+  const fromFigures = join(captions.filter((c) => ofShown.has(c)));
+  if (fromFigures) return fromFigures;
 
   const covered = captions.filter(
     (c) => overlap(region, c.rect) > area(c.rect) / 2,
   );
-  if (covered.length) {
-    return [...new Set(covered.map((c) => c.label))].join(", ");
-  }
-
-  const figures = blocks.filter(
-    (b) => b.type === "image" || b.type === "table",
-  );
-  const shown = figures.filter(
-    (f) => overlap(region, f.rect) > Math.min(area(region), area(f.rect)) / 2,
-  );
-  if (!shown.length) return undefined;
-
-  const candidates: Candidate[] = [];
-  for (const caption of captions) {
-    // The region counts too: it can span parts the layout model split up
-    const best = [region, ...shown.map((f) => f.rect)]
-      .map((rect) => relate(rect, caption))
-      .filter((c) => c !== null)
-      .sort((a, b) => a.gap - b.gap)[0];
-    if (!best) continue;
-    // Figure captions go below their figure. One in any other place may be
-    // the neighbor's, so it only counts if no other figure is nearer to it.
-    if (best.side !== "below" && best.label.startsWith("Figure")) {
-      const taken = figures.some((f) => {
-        if (shown.includes(f)) return false;
-        const other = relate(f.rect, caption);
-        return (
-          other !== null &&
-          (other.gap < best.gap ||
-            (other.side === "below" && best.side === "above"))
-        );
-      });
-      if (taken) continue;
-    }
-    candidates.push(best);
-  }
-
-  // Tables and figures can neighbor each other: try the matching kind first
-  const wantsTable = shown.every((f) => f.type === "table");
-  const matching = candidates.filter(
-    (c) => c.label.startsWith("Figure") !== wantsTable,
-  );
-  const pool = matching.length ? matching : candidates;
-  if (pool.every((c) => c.label.startsWith("Figure"))) {
-    const usual = pool.filter((c) => c.side !== "above");
-    return nearest(usual.length ? usual : pool);
-  }
-  // Table captions go above or below depending on the venue, so different
-  // ones on both sides can't be told apart
-  const labelsOn = (side: Candidate["side"]) =>
-    pool.filter((c) => c.side === side).length > 0;
-  if (labelsOn("above") && labelsOn("below")) return undefined;
-  return nearest(pool);
+  if (!shown.length) return join(covered);
+  // The figure shown has no caption of its own. One in the region is likely
+  // its, unless it's another figure's or there are several.
+  const ofOthers = new Set(owned.values());
+  const free = covered.filter((c) => !ofOthers.has(c));
+  return free.length === 1 ? join(free) : undefined;
 }
 
 const plain = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
