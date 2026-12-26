@@ -23,7 +23,7 @@ jobs:
           persist-credentials: "false"
       - uses: j178/prek-action@v3.1.2
 
-  build:
+  check-build:
     runs-on: ubuntu-latest
     env:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -48,11 +48,12 @@ jobs:
   test:
     # One lane per end of the supported range. The beta lane is an early warning
     # for reader-internals churn (SDT, renderer) before it ships; it reports but
-    # never blocks
+    # never blocks.
+    # Don't add `needs`: tests make their own build, and when a needed job fails,
+    # GitHub skips this one before expanding the matrix, reporting a single check
+    # under the raw, unexpanded name
     name: test (${{ matrix.lane }}${{ matrix.lane == 'beta' && ', non-blocking' || '' }})
     runs-on: ubuntu-latest
-    needs:
-      - build
     strategy:
       fail-fast: false
       matrix:
