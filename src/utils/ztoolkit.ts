@@ -9,6 +9,7 @@ import {
   unregister,
 } from "zotero-plugin-toolkit";
 import { config } from "../../package.json";
+import { focusedMainWindow } from "./windows";
 
 export { createZToolkit };
 
@@ -32,6 +33,20 @@ function initZToolkit(_ztoolkit: ReturnType<typeof createZToolkit>) {
 }
 
 /**
+ * Opens dialogs from the window the user is in. The toolkit opens them from
+ * `Zotero.getMainWindow()`, which on Zotero 11 prefers one with a library, so
+ * they'd appear over that instead of a paper in its own window.
+ */
+class WindowDialogHelper extends DialogHelper {
+  // The base method is generic over every global, but returns any for this one
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  override getGlobal(name: string): any {
+    const win = name === "openDialog" ? focusedMainWindow() : null;
+    return win ? win.openDialog.bind(win) : super.getGlobal(name);
+  }
+}
+
+/**
  * On-demand toolkit: only the modules this plugin uses are bundled.
  *
  * Add modules here as needed, e.g. `Reader: ReaderTool`,
@@ -49,7 +64,7 @@ class ZoteroToolkit extends BasicTool {
     this.UI = new UITool(this);
     this.Keyboard = new KeyboardManager(this);
     this.Clipboard = makeHelperTool(ClipboardHelper, this);
-    this.Dialog = makeHelperTool(DialogHelper, this);
+    this.Dialog = makeHelperTool(WindowDialogHelper, this);
     this.ProgressWindow = makeHelperTool(ProgressWindowHelper, this);
   }
 

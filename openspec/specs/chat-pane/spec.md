@@ -29,6 +29,16 @@ The pane SHALL stay closed when a paper is opened. It SHALL open only when the u
 - **WHEN** the user chooses "Open chat link" on a claude.ai chat note with Preferred chat set to claude.ai in Zotero
 - **THEN** the pane opens showing that chat
 
+#### Scenario: Paper whose tab isn't loaded yet
+
+- **WHEN** the user starts or reopens a chat for a paper whose tab Zotero hasn't loaded yet, such as after a restart
+- **THEN** the tab loads and the pane opens beside its PDF
+
+#### Scenario: Paper open in two windows
+
+- **WHEN** the user starts a chat from a paper that is also open in another window
+- **THEN** the pane opens beside the PDF it was started from, and that PDF is attached
+
 ### Requirement: Plugin fills the chat box
 
 Starting a chat in the pane SHALL open a new chat (or the configured project) and place the paper's PDF and intro text into claude.ai's chat box without the user pasting. If filling fails, the plugin SHALL fall back to the clipboard paper intro.
