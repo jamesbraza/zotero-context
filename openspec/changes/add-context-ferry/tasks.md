@@ -129,6 +129,9 @@
       tab, so `followMovedTabs` (`src/adapter/chat-pane.ts`) moves the pane's live page with
       `swapDocShells`. Not covered: a tab whose PDF isn't loaded, which Zotero closes and recreates
       instead of moving, so its pane closes
+- [ ] 10.17 Keep an incognito claude.ai chat when Zotero unloads its paper. claude.ai doesn't save
+      incognito chats, so reopening one by URL may not bring it back. Left out on purpose (YAGNI):
+      do it only if someone uses incognito chats in the pane
 
 ## 11. Manual checks on Zotero 10 (to test)
 

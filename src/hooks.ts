@@ -10,7 +10,7 @@ import {
   registerMcpServer,
   unregisterMcpServer,
 } from "./modules/mcp-server";
-import { keepPaneTabsLoaded, releasePaneTabs } from "./adapter/chat-pane";
+import { guardPaneTabs, releasePaneTabs } from "./adapter/chat-pane";
 import {
   closeAllPanes,
   registerPaneMoves,
@@ -57,7 +57,7 @@ function onMainWindowLoad(win: _ZoteroTypes.MainWindow): void {
   mozXULElement.insertFTLIfNeeded(
     `${addon.data.config.addonRef}-mainWindow.ftl`,
   );
-  keepPaneTabsLoaded(win);
+  guardPaneTabs(win);
 }
 
 function onMainWindowUnload(win: Window): void {

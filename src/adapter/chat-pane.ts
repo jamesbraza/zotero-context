@@ -251,28 +251,49 @@ export function followMovedTabs(): void {
 }
 
 const tabGuards = new Map<Window, () => void>();
+/** The chats shown in tabs that Zotero unloaded, by tab ID. */
+const unloadedChats = new Map<string, string>();
 
 /**
- * Stop Zotero from unloading a window's reader tabs while they show a pane.
- * It does that to background tabs to save memory (all but the 5 used last, and
- * any unused for a day), which would delete the page and text not yet sent.
+ * Handle panes when Zotero unloads a window's background reader tabs to save
+ * memory (all but the 5 used last, and any unused for a day). An existing chat
+ * can go, since claude.ai saves what's typed or attached there: remember it for
+ * takeUnloadedChat. A tab showing anything else stays loaded, as a chat not yet
+ * sent has no URL to return to.
+ *
+ * Incognito chats aren't handled (YAGNI): claude.ai doesn't save those, so one
+ * may be lost if its URL looks like any other chat's.
  */
-export function keepPaneTabsLoaded(win: Window): void {
+export function guardPaneTabs(win: Window): void {
   const tabs = (win as any).Zotero_Tabs;
-  if (tabGuards.has(win) || typeof tabs?.canUnload !== "function") return;
-  const original = tabs.canUnload;
-  const canUnload = (id: string) =>
-    !getPanes(win).some((p) => p.reader.tabID === id && getPane(p.reader)) &&
+  if (tabGuards.has(win) || typeof tabs?.unload !== "function") return;
+  const original = tabs.unload;
+  const unload = (id: string): void => {
+    const pane = getPanes(win).find((p) => p.reader.tabID === id);
+    const url: string = pane?.browser.currentURI?.spec ?? "";
+    if (pane && !CHAT_URL_RE.test(url)) return;
     original.call(tabs, id);
-  tabs.canUnload = canUnload;
+    // Zotero refuses some tabs, such as the selected one
+    if (!pane || tabs._getTab(id).tab?.type !== "reader-unloaded") return;
+    unloadedChats.set(id, url);
+    unmountPane(pane.reader);
+  };
+  tabs.unload = unload;
   tabGuards.set(win, () => {
     // If another plugin has wrapped ours since, leave it: with no panes, it
     // only passes calls on
-    if (tabs.canUnload === canUnload) tabs.canUnload = original;
+    if (tabs.unload === unload) tabs.unload = original;
   });
 }
 
-/** Undo keepPaneTabsLoaded everywhere, or just in one window. */
+/** The chat a tab showed when Zotero unloaded it, if any. Forgets it. */
+export function takeUnloadedChat(tabID: string): string | undefined {
+  const url = unloadedChats.get(tabID);
+  unloadedChats.delete(tabID);
+  return url;
+}
+
+/** Undo guardPaneTabs everywhere, or just in one window. */
 export function releasePaneTabs(win?: Window): void {
   for (const [w, undo] of [...tabGuards]) {
     if (win && w !== win) continue;

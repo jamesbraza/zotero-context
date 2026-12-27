@@ -74,6 +74,7 @@ export const fill = (pane: ChatPane, text: string) =>
 export const browserOf = (pane: ChatPane) =>
   pane.browser as {
     contentTitle?: string;
+    currentURI: { spec: string };
     addProgressListener: (listener: object, mask: number) => void;
     swapFrameLoaders: () => void;
   };

@@ -17,7 +17,7 @@ With Preferred chat set to claude.ai in Zotero, the reader SHALL be able to show
 
 ### Requirement: Pane opens only when asked
 
-The pane SHALL stay closed when a paper is opened. It SHALL open only when the user starts a chat (intro hotkey or New chat button) or chooses "Open chat link" on a claude.ai chat note.
+The pane SHALL stay closed when a paper is opened. It SHALL open only when the user starts a chat (intro hotkey or New chat button) or chooses "Open chat link" on a claude.ai chat note. The one exception is a pane that was open when Zotero unloaded its paper, which reopens with the paper (see "Chats survive Zotero unloading their paper").
 
 #### Scenario: Opening a paper with linked chats
 
@@ -100,11 +100,21 @@ When a reader tab moves to another Zotero window, its pane SHALL move with it wi
 - **WHEN** Firefox refuses to move the page to the new window
 - **THEN** the pane closes, and the PDF fills the tab
 
-### Requirement: Papers with an open pane stay loaded
+### Requirement: Chats survive Zotero unloading their paper
 
-Zotero unloads reader tabs left in the background. It SHALL NOT unload a tab whose pane is open. Closing the pane SHALL let Zotero unload the tab again.
+Zotero unloads reader tabs left in the background to save memory. When it unloads a tab whose pane shows an existing chat, the pane SHALL reopen at that chat once the tab is loaded again; claude.ai itself saves what the user typed or attached there but did not send. Zotero SHALL NOT unload a tab whose pane shows anything else, such as a new chat not yet sent, which has no URL to return to.
 
-#### Scenario: Coming back to a paper after reading others
+#### Scenario: Coming back to an existing chat
 
-- **WHEN** the user leaves an unsent message in a paper's pane, reads many other papers, and returns
-- **THEN** the pane is as they left it, with the message still in the chat box
+- **WHEN** the user leaves an existing chat open beside a paper, reads enough other papers that Zotero unloads that one, and returns to it
+- **THEN** the pane reopens at the same chat
+
+#### Scenario: Coming back to a chat not yet sent
+
+- **WHEN** the user starts a chat without sending it, reads many other papers, and returns
+- **THEN** the pane is as they left it, with the PDF and message still in the chat box
+
+#### Scenario: Closing the pane first
+
+- **WHEN** the user closes a paper's pane, and Zotero later unloads that paper
+- **THEN** the pane stays closed when the user returns

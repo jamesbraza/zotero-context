@@ -14,6 +14,7 @@ import {
   mountPane,
   paneWindow,
   setPaneTitle,
+  takeUnloadedChat,
   unmountPane,
   watchFirstChat,
 } from "../adapter/chat-pane";
@@ -33,13 +34,18 @@ const watchers = new Map<ChatPane, () => void>();
 
 let movesObserver: string | null = null;
 
-/** Keep panes with their reader tabs when those move to another window. */
+/** Keep panes with their reader tabs when those move to another window, or load
+ * again after Zotero unloaded them. */
 export function registerPaneMoves(): void {
   movesObserver ??= Zotero.Notifier.registerObserver(
     {
       // Without awaiting anything first: Zotero is about to remove the old tab
-      notify: (event) => {
+      notify: (event, _type, ids) => {
         if (event === "select") followMovedTabs();
+        // zotero-types lacks "load", which Zotero sends only for tabs
+        if ((event as string) === "load") {
+          for (const id of ids) reopenChat(String(id));
+        }
       },
     },
     ["tab"],
@@ -74,7 +80,10 @@ async function readerFor(top: Zotero.Item): Promise<ReaderInstance | null> {
 
 async function paneFor(top: Zotero.Item): Promise<ChatPane | null> {
   const reader = await readerFor(top);
-  if (!reader) return null;
+  return reader && paneIn(reader);
+}
+
+function paneIn(reader: ReaderInstance): ChatPane | null {
   return mountPane(reader, {
     width: getPref("chatPaneWidth"),
     onClose: () => {
@@ -84,6 +93,16 @@ async function paneFor(top: Zotero.Item): Promise<ChatPane | null> {
       if (w > 0) setPref("chatPaneWidth", w);
     },
   });
+}
+
+/** Reopen the chat a tab showed when Zotero unloaded it, unless the user has
+ * opened another there since. */
+function reopenChat(tabID: string): void {
+  const url = takeUnloadedChat(tabID);
+  const reader = Zotero.Reader.getByTabID(tabID);
+  if (!url || !reader || getPane(reader)) return;
+  const pane = paneIn(reader);
+  if (pane) loadInPane(pane, url);
 }
 
 function closePane(reader: ReaderInstance): void {
