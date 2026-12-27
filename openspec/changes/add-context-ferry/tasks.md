@@ -127,8 +127,8 @@
 - [x] 10.16 Keep the claude.ai pane, and text typed but not sent, when its reader tab moves to
       another window (Zotero 11): `ReaderTab.moveToWindow` swaps only the PDF's browser into a new
       tab, so `followMovedTabs` (`src/adapter/chat-pane.ts`) moves the pane's live page with
-      `swapDocShells`, or reopens the same URL if Firefox refuses. Not covered: a tab moved while
-      its PDF is still loading, which Zotero closes and recreates instead of moving
+      `swapDocShells`. Not covered: a tab whose PDF isn't loaded, which Zotero closes and recreates
+      instead of moving, so its pane closes
 
 ## 11. Manual checks on Zotero 10 (to test)
 

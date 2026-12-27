@@ -2,28 +2,19 @@ import { assert } from "chai";
 import {
   getPane,
   keepPaneTabsLoaded,
-  loadInPane,
   releasePaneTabs,
   unmountPane,
 } from "../src/adapter/chat-pane";
-import { startHttpServer } from "../src/adapter/http-server";
 import { readerWindow, waitForViewInitialized } from "../src/adapter/reader";
 import {
-  openInPane,
   registerPaneMoves,
   unregisterPaneMoves,
 } from "../src/modules/chat-pane";
 import {
   browserOf,
-  chatPage,
-  chatPageUrl,
-  fill,
   importTinyPdf,
-  loadFixture,
-  mount,
   pageTitle,
   paneWithDraft,
-  until,
 } from "./pane-fixtures";
 
 type ReaderInstance = _ZoteroTypes.ReaderInstance;
@@ -104,63 +95,4 @@ describe("claude.ai pane", function () {
     }
     assert.isTrue(tabs.canUnload === canUnload, "Zotero's own rule is back");
   });
-
-  it("isn't reloaded by opening the chat it already shows", async function () {
-    const pane = await paneWithDraft(reader);
-    const draft = pageTitle(pane);
-    showLibrary();
-    assert.isTrue(await openInPane(attachment, `${chatPageUrl()}#latest`));
-    assert.equal(
-      (win as unknown as { Zotero_Tabs: { selectedID: string } }).Zotero_Tabs
-        .selectedID,
-      reader.tabID,
-      "brought to the front",
-    );
-    await new Promise((r) => setTimeout(r, 500));
-    assert.equal(pageTitle(pane), draft);
-  });
-
-  it("reopening a chat whose page failed to load tries it again", async function () {
-    const url = "http://localhost:23998/chat";
-    const pane = mount(reader);
-    loadInPane(pane, url);
-    const shown = () => browserOf(pane).documentURI?.spec ?? "";
-    assert.isTrue(await until(() => shown().startsWith("about:neterror")));
-    assert.equal(browserOf(pane).currentURI.spec, url);
-    const server = startHttpServer(23998, "/chat", () =>
-      Promise.resolve({
-        status: 200,
-        contentType: "text/html",
-        body: chatPage(),
-      }),
-    );
-    try {
-      assert.isTrue(await openInPane(attachment, url));
-      assert.isTrue(await until(() => pageTitle(pane).includes("|")));
-    } finally {
-      await server.close();
-    }
-  });
-
-  it("closing its tab calls off a fill", async function () {
-    const filling = fill(mount(reader), "Hello");
-    reader.close();
-    assert.equal(await filling, "closed");
-  });
-
-  for (const stage of ["loading", "waiting for the editor"]) {
-    it(`closing it calls off a fill (${stage})`, async function () {
-      const pane = mount(reader);
-      loadFixture(pane, chatPageUrl(5_000));
-      const filling = fill(pane, "Hello");
-      if (stage !== "loading") {
-        await until(() => pageTitle(pane) === "loading");
-        await new Promise((r) => setTimeout(r, 700));
-      }
-      const start = Date.now();
-      unmountPane(reader);
-      assert.equal(await filling, "closed");
-      assert.isBelow(Date.now() - start, 1_000, "without waiting it out");
-    });
-  }
 });

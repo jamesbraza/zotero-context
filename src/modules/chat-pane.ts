@@ -12,7 +12,6 @@ import {
   getPanes,
   loadInPane,
   mountPane,
-  paneShows,
   paneWindow,
   setPaneTitle,
   unmountPane,
@@ -58,11 +57,6 @@ async function pdfAttachmentOf(top: Zotero.Item): Promise<Zotero.Item | null> {
   if (top.isPDFAttachment()) return top;
   const best = await top.getBestAttachment();
   return best && best.isPDFAttachment() ? best : null;
-}
-
-function topItemOf(reader: ReaderInstance): Zotero.Item | null {
-  const attachment = Zotero.Items.get(reader.itemID ?? -1);
-  return attachment ? (attachment.parentItem ?? attachment) : null;
 }
 
 /** The paper's open reader tab, or a newly opened one. */
@@ -141,13 +135,10 @@ export async function startPaneChat(top: Zotero.Item): Promise<boolean> {
     fileName: path ? PathUtils.filename(path) : "",
     text: composeIntro(info, fieldText(top, "abstractNote").trim()),
   });
-  // Closing the pane mid-fill calls the chat off, so leave the clipboard alone
-  if (filled !== "ok" && filled !== "closed") {
+  if (filled !== "ok") {
     ztoolkit.log(`claude.ai pane fill failed: ${filled}`);
     notify(
-      `Couldn't fill claude.ai's chat box (${
-        filled === "moved" ? "its tab moved" : "signed in?"
-      }) — pasting instead`,
+      "Couldn't fill claude.ai's chat box (signed in?) — pasting instead",
       false,
     );
     await clipboardIntro(top);
@@ -160,17 +151,6 @@ export async function openInPane(
   top: Zotero.Item,
   url: string,
 ): Promise<boolean> {
-  // Reloading a chat that's already showing would delete text not yet sent
-  const showing = getPanes().find(
-    (p) =>
-      getPane(p.reader) === p &&
-      topItemOf(p.reader)?.id === top.id &&
-      paneShows(p, url),
-  );
-  if (showing) {
-    revealReader(showing.reader);
-    return true;
-  }
   const pane = await paneFor(top);
   if (!pane) return false;
   watchers.get(pane)?.();
@@ -181,8 +161,8 @@ export async function openInPane(
 
 /** Close every pane, or just those in one window. */
 export function closeAllPanes(win?: Window): void {
-  // Not closePane: it misses panes whose tab closed before the first chat was
-  // linked, which are gone but still being watched
+  // Not closePane: it misses panes whose tab closed or moved to another window
+  // before the first chat was linked, which are gone but still being watched
   for (const [pane, stop] of [...watchers]) {
     if (win && paneWindow(pane) !== win) continue;
     stop();
