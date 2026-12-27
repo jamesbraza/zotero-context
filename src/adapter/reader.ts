@@ -421,11 +421,7 @@ export function getVisiblePageIndex(reader: ReaderInstance): number | null {
 export function getOpenReaders(): ReaderInstance[] {
   try {
     const readers: unknown = (Zotero.Reader as any)._readers;
-    if (!Array.isArray(readers)) return [];
-    // Zotero drops a closed tab's reader from the registry only a bit later
-    return readers.filter(
-      (r: { _isTabClosed?: boolean }) => !r._isTabClosed,
-    ) as ReaderInstance[];
+    return Array.isArray(readers) ? [...(readers as ReaderInstance[])] : [];
   } catch (e) {
     logError("getOpenReaders", e);
     return [];

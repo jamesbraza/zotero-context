@@ -54,25 +54,14 @@ export async function until(
 /**
  * A stand-in for claude.ai's chat page. Its title is `<load ID>|<edits>|<text>`:
  * a load ID that hasn't changed means the page was never reloaded, and the edit
- * count tells one fill from two. The editor appears after `editorDelayMs`.
+ * count tells one fill from two.
  */
-export const chatPage = (editorDelayMs = 0) =>
-  "<title>loading</title><body><script>" +
+const CHAT_PAGE =
+  "<body><div class=ProseMirror contenteditable=true></div><script>" +
   "const id = Math.random().toString(36).slice(2); let edits = 0;" +
-  "setTimeout(() => {" +
-  "const ed = document.createElement('div'); ed.className = 'ProseMirror';" +
-  "ed.contentEditable = 'true'; document.body.append(ed);" +
+  "const ed = document.querySelector('div');" +
   "const up = () => { document.title = [id, edits, ed.textContent].join('|'); };" +
-  "ed.addEventListener('input', () => { edits++; up(); }); up();" +
-  `}, ${String(editorDelayMs)})</script>`;
-
-export const chatPageUrl = (editorDelayMs = 0) =>
-  `data:text/html;charset=utf-8,${encodeURIComponent(chatPage(editorDelayMs))}`;
-
-/** Load a `data:` page, which only a system-triggered load may (loadInPane). */
-export function loadFixture(pane: ChatPane, url = chatPageUrl()): void {
-  loadInPane(pane, url, Services.scriptSecurityManager.getSystemPrincipal());
-}
+  "ed.addEventListener('input', () => { edits++; up(); }); up();</script>";
 
 export const fill = (pane: ChatPane, text: string) =>
   fillChatBox(
@@ -86,7 +75,6 @@ export const browserOf = (pane: ChatPane) =>
   pane.browser as {
     contentTitle?: string;
     currentURI: { spec: string };
-    documentURI: { spec: string } | null;
     addProgressListener: (listener: object, mask: number) => void;
     swapFrameLoaders: () => void;
   };
@@ -108,7 +96,12 @@ export async function paneWithDraft(
   reader: _ZoteroTypes.ReaderInstance,
 ): Promise<ChatPane> {
   const pane = mount(reader);
-  loadFixture(pane);
+  // Only a system-triggered load may open a `data:` page (loadInPane)
+  loadInPane(
+    pane,
+    `data:text/html;charset=utf-8,${encodeURIComponent(CHAT_PAGE)}`,
+    Services.scriptSecurityManager.getSystemPrincipal(),
+  );
   const filled = await fill(pane, "Draft");
   if (filled !== "ok" || !(await until(() => /Draft/.test(pageTitle(pane))))) {
     throw new Error(`fixture page wasn't filled: ${filled}`);

@@ -1,11 +1,5 @@
 import { assert } from "chai";
-import {
-  type ChatPane,
-  getPane,
-  loadInPane,
-  unmountPane,
-} from "../src/adapter/chat-pane";
-import { startHttpServer } from "../src/adapter/http-server";
+import { getPane, loadInPane, unmountPane } from "../src/adapter/chat-pane";
 import {
   findOpenReader,
   focusedReader,
@@ -23,11 +17,8 @@ import { getFocusedTopItem } from "../src/modules/paper-intro";
 import { focusedMainWindow } from "../src/utils/windows";
 import {
   browserOf,
-  chatPage,
-  chatPageUrl,
   fill,
   importTinyPdf,
-  loadFixture,
   mount,
   pageTitle,
   paneWithDraft,
@@ -302,103 +293,19 @@ describe("multiple windows (Zotero 11)", function () {
     );
 
     assert.equal(locations, 0);
-    loadFixture(pane, chatPageUrl(1));
+    loadInPane(pane, "about:blank");
     assert.isTrue(await until(() => locations > 0), "still being watched");
   });
 
-  it("a chat box being filled is still filled if its tab moves", async function () {
-    const pane = mount(solo);
-    loadFixture(pane, chatPageUrl(2_000));
-    const filling = fill(pane, "Hello");
-    // Moved once the page has the request but not the editor to fill
-    await until(() => pageTitle(pane) === "loading");
-    await new Promise((r) => setTimeout(r, 700));
-    assert.equal(pageTitle(pane), "loading");
-    await moveTo(solo, windowOf(main));
-    assert.equal(await filling, "ok");
-    assert.isTrue(await until(() => /\|1\|Hello$/.test(pageTitle(pane))));
-  });
-
-  it("a fill isn't called off by moving a tab Zotero has to reopen", async function () {
-    await focus(windowOf(main));
-    const copy = (await Zotero.Reader.open(solo.itemID!))!;
-    // As if its PDF was still loading
-    (copy as unknown as { canMoveToWindow: () => boolean }).canMoveToWindow =
-      () => false;
-    const filling = fill(mount(copy), "Hello");
-    const tabs = tabsOf(copy);
-    const { tab, tabIndex } = tabs._getTab(copy.tabID);
-    await tabs._getHook("reader", "moveToNewWindow")(tab, tabIndex);
-    assert.equal(await filling, "moved");
-  });
-
-  describe("when Firefox won't move the page", function () {
-    const PORT = 23997;
-    const url = "http://localhost:23997/chat";
-    let server: ReturnType<typeof startHttpServer>;
-    let requests: number;
-
-    beforeEach(function () {
-      requests = 0;
-      server = startHttpServer(PORT, "/chat", () => {
-        requests++;
-        return Promise.resolve({
-          status: 200,
-          contentType: "text/html",
-          body: chatPage(),
-        });
-      });
-    });
-
-    afterEach(function () {
-      return server.close();
-    });
-
-    const refuseToMove = (pane: ChatPane) => {
-      browserOf(pane).swapFrameLoaders = () => {
-        throw new Error("refused by the test");
-      };
+  it("a pane whose page Firefox won't move closes, leaving the tab usable", async function () {
+    const pane = await paneWithDraft(solo);
+    browserOf(pane).swapFrameLoaders = () => {
+      throw new Error("refused by the test");
     };
-
-    it("the pane reopens in the new window at the same page", async function () {
-      const pane = mount(solo);
-      loadInPane(pane, url);
-      assert.isTrue(await until(() => pageTitle(pane).includes("|")));
-      const before = pageTitle(pane);
-      refuseToMove(pane);
-      await moveTo(solo, windowOf(main));
-      assert.isTrue(
-        await until(
-          () => pageTitle(pane).includes("|") && pageTitle(pane) !== before,
-        ),
-        "loaded again",
-      );
-      assert.isTrue(getPane(solo) === pane);
-      assert.equal(browserOf(pane).currentURI.spec, url);
-      assert.equal(requests, 2);
-    });
-
-    it("the pane still opens a page that hadn't loaded yet", async function () {
-      const pane = mount(solo);
-      loadInPane(pane, url);
-      refuseToMove(pane);
-      await moveTo(solo, windowOf(main));
-      assert.isTrue(await until(() => pageTitle(pane).includes("|")));
-      assert.equal(browserOf(pane).currentURI.spec, url);
-    });
-
-    it("a pane that can't be rebuilt closes, leaving the tab usable", async function () {
-      const pane = await paneWithDraft(solo);
-      Object.defineProperty(pane.opts, "onClose", {
-        get: () => {
-          throw new Error("broken by the test");
-        },
-      });
-      await moveTo(solo, windowOf(main));
-      assert.isNull(getPane(solo));
-      windowOf(main).Zotero_Tabs.select(main.tabID);
-      windowOf(main).Zotero_Tabs.select(solo.tabID);
-      assert.deepEqual(tabChildren(solo), ["browser", "popupset"]);
-    });
+    await moveTo(solo, windowOf(main));
+    assert.isNull(getPane(solo));
+    windowOf(main).Zotero_Tabs.select(main.tabID);
+    windowOf(main).Zotero_Tabs.select(solo.tabID);
+    assert.deepEqual(tabChildren(solo), ["browser", "popupset"]);
   });
 });
