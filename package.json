@@ -35,7 +35,7 @@
     "update-deps": "npm update --save"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "sentencex-ts": "^0.1.13-ts",
     "zod": "^4.6.7",
     "zotero-plugin-toolkit": "^7.0.0"
@@ -47,11 +47,11 @@
     "@zotero-plugin/eslint-config": "^0.6.10",
     "chai": "^6.3.0",
     "eslint": "^10.17.0",
-    "knip": "^6.49.0",
+    "knip": "^6.59.0",
     "mocha": "^12.0.3",
     "prettier": "^3.10.3",
     "typescript": "^6.0.3",
-    "typescript-eslint": "^8.74.0",
+    "typescript-eslint": "^8.79.0",
     "zotero-plugin-scaffold": "^0.9.4",
     "zotero-types": "^4.1.3"
   },
